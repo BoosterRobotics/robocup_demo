@@ -5,12 +5,24 @@
 namespace booster_vision {
 
 Pose BoardDetector::getBoardPose() {
+    board_pose_valid_ = false;
     cv::Mat rvec;
     cv::Mat tvec;
-    bool res = cv::solvePnP(board_points_, board_uvs_, intr_.get_intrinsics_matrix(), intr_.distortion_coeffs, rvec, tvec);
-    if (!res) {
+    if (board_uvs_.size() != board_points_.size() || board_uvs_.empty()) {
         return Pose();
     }
+    try {
+        const bool res = cv::solvePnP(
+            board_points_, board_uvs_, intr_.get_intrinsics_matrix(),
+            intr_.distortion_coeffs, rvec, tvec);
+        if (!res || rvec.empty() || tvec.empty() ||
+            !cv::checkRange(rvec) || !cv::checkRange(tvec)) {
+            return Pose();
+        }
+    } catch (const cv::Exception &) {
+        return Pose();
+    }
+    board_pose_valid_ = true;
     return Pose(rvec, tvec);
 }
 

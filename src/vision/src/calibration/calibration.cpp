@@ -268,6 +268,9 @@ void EyeInHandOffsetCalibration(double *euclidian_error,
     std::cout << "3d error before optimization: " << initial_error << std::endl;
     float optimized_error = std::sqrt(2 * summary.final_cost / problem_cnt);
     std::cout << "3d error after optimization: " << optimized_error << std::endl;
+    if (euclidian_error) {
+        *euclidian_error = optimized_error;
+    }
 
     Eigen::Quaternionf q_head2head_prime_opt = q_head2head_prime.cast<float>();
     Eigen::Vector3f t_head2head_prime_opt = t_head2head_prime.cast<float>();

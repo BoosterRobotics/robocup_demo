@@ -43,9 +43,12 @@ camera:
   ball_x_compensation: 0
   ball_y_compensation: 0
 detection_model:
-  model_path: model/T2_0804_digua.engine
-  # On Thor, fuse resize/letterbox, BGR-to-RGB, normalization, and HWC-to-NCHW in CUDA.
-  preprocess_backend: cuda
+  # Education board uses the Rhino RPU runtime. Thor builds can select
+  # backend: tensorrt and keep the .engine model instead.
+  backend: rhino
+  model_path: model/T2_20260825_digua_det.ref
+  memory_region: high
+  preprocess_backend: cpu
   decode_backend: cpu
   confidence_threshold: 0.2
   nms_threshold: 0.4

@@ -1,5 +1,5 @@
-# include and link dirs of cuda and tensorrt, you need adapt them if yours are different
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
+# Include and link CUDA/TensorRT only when that backend is enabled.
+if(ENABLE_TENSORRT AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
   set(_cuda_target_candidates sbsa-linux aarch64-linux)
   set(_cuda_target_found "")
   foreach(_cuda_target IN LISTS _cuda_target_candidates)
@@ -19,7 +19,7 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
       "No CUDA target directory found under /usr/local/cuda/targets; "
       "using CUDAToolkit defaults")
   endif()
-else()
+elseif(ENABLE_TENSORRT)
   # cuda
   include_directories(/usr/local/cuda/include)
   link_directories(/usr/local/cuda/lib64)
@@ -29,18 +29,28 @@ else()
   link_directories(/usr/local/TensorRT-8.6.1.6/lib)
 endif()
 
-add_subdirectory(trt)
+if(ENABLE_TENSORRT)
+  add_subdirectory(trt)
+endif()
 if (ENABLE_ONNX)
   add_subdirectory(onnx)
-  add_definitions(-DENABLE_ONNX)
+endif()
+if(ENABLE_RHINO)
+  add_subdirectory(rhino)
 endif()
 
 add_library(yolov8_model SHARED detector.cc
                                 segmentor.cc)
 
-target_link_libraries(yolov8_model PUBLIC yolov8_trt
-                                            $<$<BOOL:${ENABLE_ONNX}>:yolov8_onnx>
-                                          ${YAML_CPP_LIBRARIES})
+target_link_libraries(yolov8_model PUBLIC
+  ${YAML_CPP_LIBRARIES}
+  $<$<BOOL:${ENABLE_TENSORRT}>:yolov8_trt>
+  $<$<BOOL:${ENABLE_ONNX}>:yolov8_onnx>
+  $<$<BOOL:${ENABLE_RHINO}>:yolov8_rhino>)
+target_compile_definitions(yolov8_model PRIVATE
+  $<$<BOOL:${ENABLE_TENSORRT}>:ENABLE_TENSORRT>
+  $<$<BOOL:${ENABLE_ONNX}>:ENABLE_ONNX>
+  $<$<BOOL:${ENABLE_RHINO}>:ENABLE_RHINO>)
 target_compile_options(yolov8_model PRIVATE -w)
 
 install(TARGETS yolov8_model DESTINATION lib)

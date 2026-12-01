@@ -19,6 +19,7 @@ public:
     }
 
     Pose getBoardPose();
+    bool boardPoseValid() const { return board_pose_valid_; }
     std::vector<cv::Point3f> getBoardPoints() { return board_points_; }
     std::vector<cv::Point2f> getBoardUVs() { return board_uvs_; }
     std::vector<cv::Point2f> getBoardUVsSubpixel();
@@ -32,5 +33,6 @@ private:
     Intrinsics intr_;
     std::vector<cv::Point3f> board_points_;
     std::vector<cv::Point2f> board_uvs_;
+    bool board_pose_valid_ = false;
 };
 } // namespace booster_vision

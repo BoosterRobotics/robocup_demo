@@ -1,5 +1,11 @@
 # robocup
 
+## Booster T2 Education Edition
+
+The `sandbox/support_T2_Education` branch supports running the RoboCup 5v5 demo on the Booster T2 Education Edition. The default [vision configuration](src/vision/config/vision.yaml) uses the D-Robotics camera and the Rhino RPU runtime for object detection.
+
+Install the Booster Robotics SDK and follow the ROS 2 Kilted build steps below. Run `git lfs pull` after cloning to download the Rhino detection model and offline build dependencies.
+
 ## Booster Robotics SDK
 
 Install the publicly released Booster Robotics SDK before building this project:

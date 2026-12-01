@@ -7,6 +7,20 @@ option(BUILD_TEST "Build test" OFF)
 option(ENABLE_ONNX "use onnx format model" OFF)
 option(BUILD_CALIBRATION "Build calibration module" ON)
 
+set(_enable_rhino_default OFF)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64" AND
+   EXISTS "/usr/include/rhino_api.h" AND
+   EXISTS "/usr/include/hxilbuf.h")
+  set(_enable_rhino_default ON)
+endif()
+option(ENABLE_RHINO "use the HuiXi Rhino RPU backend" ${_enable_rhino_default})
+
+set(_enable_tensorrt_default ON)
+if(_enable_rhino_default)
+  set(_enable_tensorrt_default OFF)
+endif()
+option(ENABLE_TENSORRT "use the NVIDIA TensorRT backend" ${_enable_tensorrt_default})
+
 # find ros2 package
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -22,6 +36,8 @@ find_package(vision_interface REQUIRED)
 find_package(OpenCV 4.5 REQUIRED)
 find_package(YAML-CPP REQUIRED)
 find_package(PCL REQUIRED)
+
+if(ENABLE_TENSORRT)
 find_package(CUDAToolkit REQUIRED)
 
 find_path(TENSORRT_INCLUDE_DIR NvInfer.h
@@ -91,11 +107,36 @@ message(STATUS "Using TensorRT ${TENSORRT_MAJOR_VERSION}: ${TENSORRT_LIB}")
 add_compile_definitions(
   NV_TENSORRT_MAJOR=${TENSORRT_MAJOR_VERSION}
   NV_TENSORRT_MINOR=${TENSORRT_MINOR_VERSION})
+endif()
 
-if(TENSORRT_MAJOR_VERSION VERSION_GREATER_EQUAL 10 AND BUILD_CALIBRATION)
+if(ENABLE_TENSORRT AND
+   TENSORRT_MAJOR_VERSION VERSION_GREATER_EQUAL 10 AND
+   BUILD_CALIBRATION)
   message(STATUS
     "Building calibration for TensorRT ${TENSORRT_MAJOR_VERSION}; "
     "a target-compatible system Ceres installation is required")
+endif()
+
+if(ENABLE_RHINO)
+  find_path(RHINO_INCLUDE_DIR rhino_api.h
+    HINTS /usr/include /usr/local/include)
+  find_path(HXIL_INCLUDE_DIR hxilbuf.h
+    HINTS /usr/include /usr/local/include)
+  find_library(RHINO_RUNTIME_LIB rhinort
+    HINTS /usr/lib /lib /usr/local/lib)
+  find_library(HXIL_LIB Hxil
+    HINTS /usr/lib /lib /usr/local/lib)
+  find_library(HXMEM_LIB HxMem
+    HINTS /usr/lib /lib /usr/local/lib)
+  find_library(RPU_API_LIB rpu_api
+    HINTS /usr/lib /lib /usr/local/lib)
+  if(NOT RHINO_INCLUDE_DIR OR NOT HXIL_INCLUDE_DIR OR
+     NOT RHINO_RUNTIME_LIB OR NOT HXIL_LIB OR NOT HXMEM_LIB OR
+     NOT RPU_API_LIB)
+    message(FATAL_ERROR
+      "ENABLE_RHINO is ON, but RhinoRuntime/HxIL headers or libraries were not found")
+  endif()
+  message(STATUS "Using HuiXi Rhino RPU backend: ${RHINO_RUNTIME_LIB}")
 endif()
 
 # rosidl_generate_interfaces(${PROJECT_NAME}
@@ -113,10 +154,15 @@ include_directories(
     ${OpenCV_INCLUDE_DIRS}
     ${YAML_CPP_INCLUDE_DIR}
     ${PCL_INCLUDE_DIRS}
-    ${TENSORRT_INCLUDE_DIR}
 )
-if(TENSORRT_VERSION_INCLUDE_DIR)
+if(ENABLE_TENSORRT)
+  include_directories(${TENSORRT_INCLUDE_DIR})
+endif()
+if(ENABLE_TENSORRT AND TENSORRT_VERSION_INCLUDE_DIR)
   include_directories(${TENSORRT_VERSION_INCLUDE_DIR})
+endif()
+if(ENABLE_RHINO)
+  include_directories(${RHINO_INCLUDE_DIR} ${HXIL_INCLUDE_DIR})
 endif()
 
 add_subdirectory(src)

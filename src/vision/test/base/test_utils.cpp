@@ -41,8 +41,9 @@ calibration:
   auto_calibrate: false
   offset: {exclude_distance: 2.0}
 detection_model:
-  model_path: model/T2_0804_digua.engine
-  preprocess_backend: cuda
+  backend: rhino
+  model_path: model/T2_20260825_digua_det.ref
+  preprocess_backend: cpu
 segmentation_model: {enabled: false}
 head_pose: {topic: /head_pose_stamped}
 use_depth: false
@@ -57,9 +58,8 @@ calibration:
   auto_calibrate: true
   handeye: {reprojection_error: 1.80312649}
 detection_model:
-  backend: rhino
-  model_path: model/T2_20260825_digua_det.ref
-  preprocess_backend: cpu
+  model_path: model/T2_0804_digua.engine
+  preprocess_backend: cuda
 segmentation_model: {enabled: true}
 head_pose: {topic: /wrong_head_pose}
 use_depth: true

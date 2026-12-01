@@ -28,6 +28,7 @@ target_link_libraries(calibration_node booster_vision_base
 
 ament_target_dependencies(calibration_node
   rclcpp
+  ament_index_cpp
   std_msgs
   sensor_msgs
   geometry_msgs

@@ -1,11 +1,18 @@
 #include "booster_vision/model/detector.h"
 
+#include <algorithm>
+#include <cctype>
 #include <stdexcept>
 #include <filesystem>
 
+#ifdef ENABLE_TENSORRT
 #include "booster_vision/model/trt/impl.h"
+#endif
 #ifdef ENABLE_ONNX
 #include "booster_vision/model/onnx/detection_impl.h"
+#endif
+#ifdef ENABLE_RHINO
+#include "booster_vision/model/rhino/detection_impl.h"
 #endif
 
 namespace booster_vision {
@@ -22,26 +29,68 @@ std::shared_ptr<YoloV8Detector> YoloV8Detector::CreateYoloV8Detector(const YAML:
             ? node["preprocess_backend"].as<std::string>() : "cpu";
         std::string decode_backend = node["decode_backend"]
             ? node["decode_backend"].as<std::string>() : "cpu";
+        std::string backend = node["backend"]
+            ? node["backend"].as<std::string>() : "";
+        std::transform(backend.begin(), backend.end(), backend.begin(),
+                       [](unsigned char ch) { return std::tolower(ch); });
+        if (backend.empty()) {
+            std::string extension = std::filesystem::path(model_path).extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                           [](unsigned char ch) { return std::tolower(ch); });
+            if (extension == ".onnx") {
+                backend = "onnx";
+            } else if (extension == ".ref") {
+                backend = "rhino";
+            } else if (extension == ".engine") {
+                backend = "tensorrt";
+            } else {
+                throw std::invalid_argument(
+                    "cannot infer detection backend from model path: " + model_path);
+            }
+        }
+        if (backend == "trt") {
+            backend = "tensorrt";
+        }
 
         std::shared_ptr<YoloV8Detector> detector_ptr = nullptr;
-        #ifdef ENABLE_ONNX
-        if (model_path.find(".onnx") != std::string::npos) {
+        bool requires_explicit_init = false;
+        if (backend == "onnx") {
+#ifdef ENABLE_ONNX
             detector_ptr = std::shared_ptr<YoloV8Detector>(new YoloV8DetectorONNX(model_path));
-        } else {
+#else
+            throw std::runtime_error("vision was built without the ONNX backend");
+#endif
+        } else if (backend == "tensorrt") {
+#ifdef ENABLE_TENSORRT
             detector_ptr = std::shared_ptr<YoloV8Detector>(new YoloV8DetectorTRT(model_path));
+            requires_explicit_init = true;
+#else
+            throw std::runtime_error("vision was built without the TensorRT backend");
+#endif
+        } else if (backend == "rhino") {
+#ifdef ENABLE_RHINO
+            const std::string function_name = node["function_name"]
+                ? node["function_name"].as<std::string>() : "";
+            const std::string memory_region = node["memory_region"]
+                ? node["memory_region"].as<std::string>() : "high";
+            detector_ptr = std::shared_ptr<YoloV8Detector>(
+                new YoloV8DetectorRhino(model_path, function_name, memory_region));
+            requires_explicit_init = true;
+#else
+            throw std::runtime_error("vision was built without the Rhino backend");
+#endif
+        } else {
+            throw std::invalid_argument("unsupported detection backend: " + backend);
         }
-        #else
-        detector_ptr = std::shared_ptr<YoloV8Detector>(new YoloV8DetectorTRT(model_path));
-        #endif
         if (detector_ptr) {
             detector_ptr->setConfidenceThreshold(conf_thresh);
             detector_ptr->setNMSThreshold(nms_thresh);
             detector_ptr->setPreprocessBackend(preprocess_backend);
             detector_ptr->setDecodeBackend(decode_backend);
-            if (model_path.find(".engine") != std::string::npos) {
-                // Backend selection must be set before TensorRT allocates buffers.
+            if (requires_explicit_init) {
                 detector_ptr->Init(model_path);
             }
+            std::cout << "detection backend: " << backend << std::endl;
         }
         return detector_ptr;
     } catch (const std::exception &e) {

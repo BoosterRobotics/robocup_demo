@@ -1,3 +1,4 @@
 *.engine filter=lfs diff=lfs merge=lfs -text
+*.ref filter=lfs diff=lfs merge=lfs -text
 third_party/apache-arrow-18.0.0.tar.gz filter=lfs diff=lfs merge=lfs -text
 third_party/rerun_cpp_sdk-0.20.3-multiplatform.zip filter=lfs diff=lfs merge=lfs -text

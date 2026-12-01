@@ -7,6 +7,9 @@
 #include <mutex>
 #include <queue>
 #include <condition_variable>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
 
 #include <yaml-cpp/yaml.h>
 #include <opencv2/opencv.hpp>
@@ -44,7 +47,14 @@ public:
         YAML::Node node_copy = YAML::Clone(node); // Make a deep copy of the YAML node
         log_queue_.emplace([full_file_path, node_copy]() {
             std::ofstream fout(full_file_path);
+            if (!fout) {
+                throw std::runtime_error("failed to open YAML log file: " + full_file_path);
+            }
             fout << node_copy;
+            fout.close();
+            if (!fout) {
+                throw std::runtime_error("failed to write YAML log file: " + full_file_path);
+            }
         });
         queue_cv_.notify_one();
     }
@@ -54,7 +64,9 @@ public:
         std::string full_file_path = log_root_ + "/" + file_name;
         cv::Mat image_copy = image.clone(); // Make a deep copy of the image
         log_queue_.emplace([full_file_path, image_copy]() {
-            cv::imwrite(full_file_path, image_copy);
+            if (!cv::imwrite(full_file_path, image_copy)) {
+                throw std::runtime_error("failed to write image log file: " + full_file_path);
+            }
         });
         queue_cv_.notify_one();
     }
@@ -85,15 +97,15 @@ public:
         if (!synced_data.depth_data.data.empty()) {
             LogImage(synced_data.depth_data.data, "depth_" + timestamp + ".png");
         }
-        if (synced_data.pose_data.data != Pose()) {
+        if (synced_data.pose_valid) {
             YAML::Node pose_node(synced_data.pose_data.data);
             LogYAML(pose_node, "pose_" + timestamp + ".yaml");
         }
     }
 
     void ChangeLogPath(const std::string& log_root) {
-        std::unique_lock<std::mutex> lock(queue_mutex_);
-        queue_cv_.wait(lock, [this]() { return log_queue_.empty(); });
+        Flush();
+        std::lock_guard<std::mutex> lock(queue_mutex_);
         log_root_ = log_root;
         if (!std::filesystem::exists(log_root_)) {
             std::filesystem::create_directories(log_root_);
@@ -101,6 +113,13 @@ public:
         } else {
             std::cout << "changing log directory to: " << log_root_ << std::endl;
         }
+    }
+
+    void Flush() {
+        std::unique_lock<std::mutex> lock(queue_mutex_);
+        queue_cv_.wait(lock, [this]() {
+            return log_queue_.empty() && !active_task_;
+        });
     }
 
     std::string get_log_path() {
@@ -114,6 +133,7 @@ private:
     std::condition_variable queue_cv_;
     std::queue<std::function<void()>> log_queue_;
     bool stop_logging_;
+    bool active_task_ = false;
 
     bool save_data_nonstationary_ = false;
     Pose p_previous_head2base_;
@@ -129,8 +149,27 @@ private:
                 }
                 log_task = std::move(log_queue_.front());
                 log_queue_.pop();
+                active_task_ = true;
+                if (log_queue_.empty()) {
+                    // Wake ChangeLogPath() once the last queued task has been
+                    // removed. Without this notification, resetting a
+                    // calibration session while logging is in progress can
+                    // leave the color callback blocked forever.
+                    queue_cv_.notify_all();
+                }
             }
-            log_task();
+            try {
+                log_task();
+            } catch (const std::exception &e) {
+                std::cerr << "data logger task failed: " << e.what() << std::endl;
+            } catch (...) {
+                std::cerr << "data logger task failed" << std::endl;
+            }
+            {
+                std::lock_guard<std::mutex> lock(queue_mutex_);
+                active_task_ = false;
+            }
+            queue_cv_.notify_all();
         }
     }
 };
