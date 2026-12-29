@@ -1,0 +1,63 @@
+<root BTCPP_format="4" >
+   <include path="./subtree_cam_find_and_track_ball.xml" />
+   <include path="./subtree_find_ball.xml" />
+   <include path="./subtree_locate.xml" />
+   <BehaviorTree ID="StrikerPlay">
+      <ReactiveSequence>
+         <SelfLocate mode="trust_direction" />
+         <SubTree ID="Locate" _autoremap="true" _while="decision!='find'" />
+         <ReactiveSequence _while="wait_for_opponent_kickoff" name="Wait for the opponent kickoff">
+            <!-- <PrintMsg msg="Wait for the opponent kickoff"/> -->
+            <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+            <SetVelocity />
+            <!-- <StepOnSpot /> -->
+         </ReactiveSequence>
+         <ReactiveSequence _while="!wait_for_opponent_kickoff" name="Our kickoff or play after the opponent kickoff">
+            <ReactiveSequence
+               _while="gc_opponent_set_play_search_direction != 0"
+               name="Search for a distant ball on our goal kick or corner">
+               <CamFindBall />
+               <MoveToFarSetPlaySearchArea />
+            </ReactiveSequence>
+            <Sequence _while="ball_out">
+               <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+               <!-- <SetVelocity /> -->
+               <GoBackInField />
+               <!-- <Sleep msec="1000" /> -->
+               <SubTree ID="Locate" _autoremap="true" _while="decision!='find'" />
+            </Sequence>
+            <ReactiveSequence _while="!ball_out">
+               <!-- <SubTree ID="CamFindAndTrackBall" _autoremap="true" /> -->
+               <ReactiveSequence >
+                  <!-- <CamTrackBall /> -->
+                  <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                  <CalcKickDir />
+                  <Sequence>
+                     <ReactiveSequence>
+                        <StrikerDecide decision_out="{decision}" decision_in="{decision}" chase_threshold="1.0" />
+                        <!-- Keep turning in place after FindBall finishes scanning so the search continues during play. -->
+                        <RobotFindBall _while="decision == 'find'" vyaw_limit="0.8" />
+                     </ReactiveSequence>
+                        <KickoffStand _while="decision == 'kickoff_hold'" dist_tolerance="0.5" theta_tolerance="0.2" vx_limit="0.6" vy_limit="0.5" hold_vtheta_limit="0.6" />
+                        <ObserveTeamBall _while="decision == 'observe_team_ball'" />
+                        <InterceptRollingBall _while="decision == 'intercept_rolling_ball'" />
+                        <DuelBlock _while="decision == 'duel_block'" />
+                        <PositionRole _while="decision == 'position_role'" />
+                        <Assist _while="decision == 'assist'" vx_limit="{normal_vx_limit}" vy_limit="{normal_vy_limit}" />
+                        <!-- <Chase3   _while="decision == 'chase'"  vx_limit="1.5"  vy_limit="0.3"  vtheta_limit="1.5"  dist="0.4" safe_dist="0.6" /> -->
+                        <Chase   _while="decision == 'chase'"  vx_limit="{normal_vx_limit}" vy_limit="{normal_vy_limit}" vtheta_limit="{normal_vtheta_limit}"  dist="0.1" safe_dist="0.5" />
+                        <RLVisionKick _while="decision == 'auto_visual_kick'" striker_session="true" min_msec_kick="1500" max_msec_kick="7000" range="6.0"/>
+                        <!-- <Adjust  _while="decision == 'adjust'"  turn_threshold="0.2" range="0.4" vx_limit="0.4" vy_limit="0.4" vtheta_limit="1.0" /> -->
+                        <!-- <Adjust2  _while="decision == 'adjust'"  range="0.4" vx_limit="0.4" vy_limit="0.4" vtheta_limit="1.5" /> -->
+                        <!-- <Adjust4 _while="decision =='adjust'" turn_threshold="0.5" range="0.5" vx_limit="0.5" vy_limit="0.5" vtheta_limit="1.5" vtheta_factor="1.0" tangential_speed_far="0.7" tangential_speed_near="0.15" /> -->
+                        <Adjust _while="decision =='adjust'" turn_threshold="0.5" range="0.4" vx_limit="0.9" vy_limit="0.8" vtheta_limit="1.8" vtheta_factor="1.5" tangential_speed_far="0.7" tangential_speed_near="0.15" near_threshold="0.8" no_turn_threshold="0.1" turn_first_threshold="0.5" />
+                        <Kick _while="decision == 'power_kick'" speed_limit="1.4" min_msec_kick="1200" msecs_stablize="300"/>
+                        <Kick _while="decision == 'kick'" speed_limit="0.9" min_msec_kick="1000" msecs_stablize="1000"/>
+                        <Kick _while="decision == 'cross'" speed_limit="0.6" min_msec_kick="600"/>
+                  </Sequence>
+               </ReactiveSequence>
+            </ReactiveSequence>
+         </ReactiveSequence>
+      </ReactiveSequence>
+   </BehaviorTree>
+</root>

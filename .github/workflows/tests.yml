@@ -1,0 +1,62 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+env:
+  GIT_LFS_SKIP_SMUDGE: "1"
+  LANG: C.UTF-8
+
+jobs:
+  cpu:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install CPU test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake git patch libeigen3-dev libgtest-dev libopencv-dev libyaml-cpp-dev python3-yaml
+      - name: Validate the checkout and test Studio tooling
+        run: make check
+      - name: Run strategy, motion, vision and script checks
+        run: make test
+
+  ros-cpu:
+    runs-on: ubuntu-22.04
+    container: ros:humble-ros-base
+    timeout-minutes: 25
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install ROS and CPU test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake git libeigen3-dev libgtest-dev libopencv-dev libpcl-dev \
+            libyaml-cpp-dev python3-yaml python3-colcon-common-extensions \
+            ros-humble-launch-ros ros-humble-tf2 ros-humble-rosidl-default-generators
+      - name: Build GameController and verify generated ROS interfaces
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          colcon build --base-paths src --packages-up-to \
+            booster_interface booster_msgs vision_interface game_controller \
+            --cmake-args -DBUILD_TESTING=OFF
+          source install/setup.bash
+          python3 - <<'PY'
+          from booster_interface.srv import RpcService
+          from booster_msgs.msg import RpcReqMsg
+          from game_controller_interface.msg import GameControlData
+          from vision_interface.msg import ImageHeadPosition
+          PY
+      - name: Run checks including ROS geometry and launch
+        run: ./scripts/test.sh --ros

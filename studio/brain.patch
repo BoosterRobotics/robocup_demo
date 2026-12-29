@@ -1,0 +1,171 @@
+--- a/src/brain/src/brain_active_player.cpp
++++ b/src/brain/src/brain_active_player.cpp
+@@ -93,7 +93,9 @@
+     using Role=active_player::RoleHistory<HL_MAX_NUM_PLAYERS>;
+     d.observeTeamBall=false;
+     if (tree->getEntry<std::string>("gc_game_state")!="PLAY" ||
+-        tree->getEntry<bool>("gc_play_stopped")) {
++        tree->getEntry<bool>("gc_play_stopped") ||
++        (set_play::isFreeKick(d.restartKind) && tree->getEntry<bool>("gc_is_sub_state_kickoff_side"))) {
++        // Our restart has its own election and authorization in updateSetPlay.
+         updateLegacyCostRanks(peers);
+         activeRoles_.commit(0,0);
+         activeRoles_.handoff={};
+@@ -188,7 +190,11 @@
+         agents.push_back(a);
+     }
+
+-    auto choice=active_player::elect(agents,self,fused,field,deceleration,opponentRestart,ordinaryPlay);
++    // Studio supplies the same field ball to all five players. A delayed
++    // radio fusion can otherwise change the trajectory mid-frame.
++    const bool currentTruth=ordinaryPlay && useSimBallModel_ && d.ballDetected &&
++        simTeamTime_>=0. && simBallSeenTime_==simTeamTime_ && bhumanBallUsable();
++    auto choice=active_player::elect(agents,self,fused,field,deceleration,opponentRestart,ordinaryPlay,currentTruth);
+     const auto proposed=choice.player;
+     const double strategyNow=useSimBallModel_ && simTeamTime_>=0. ? simTeamTime_ :
+         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+--- a/src/brain/src/brain_roles.cpp
++++ b/src/brain/src/brain_roles.cpp
+@@ -305,12 +305,19 @@
+     tree->setEntry<bool>("is_lead", data->tmImLead);
+     updatePassReception(aliveTmIdxs, ownerId);
+     updateTeamTactics(ownerId, aliveTmIdxs);
++    // Publish only the authorized taker, never a provisional vote. The
++    // normal is_lead update below and the next radio report use this too.
++    if (teamStrategy && data->restartPlan && restart_.own)
++        data->tmImLead = restart_.ownerConfirmed && restart_.takerAuthorized &&
++            restart_.owner == selfId && !restart_.departed && !restartTouch_.waiting &&
++            data->tmImAlive && data->recoveryState == RobotRecoveryState::IS_READY &&
++            !tree->getEntry<bool>("gc_play_stopped");
+     // Viewer telemetry only. Report the role after restart overrides have run.
+     if (!simulationRolePublisher_)
+         simulationRolePublisher_ = create_publisher<std_msgs::msg::String>("/simulation/ball_player", 1);
+     bool playsBall = data->tmImLead;
+     if (data->restartPlan)
+-        playsBall = restart_.own && !restart_.departed && restart_.owner == selfId;
++        playsBall = restart_.own && data->tmImLead;
+     else if (tree->getEntry<bool>("penalty_kick_active"))
+         playsBall = !tree->getEntry<bool>("penalty_kick_defending") && tree->getEntry<bool>("penalty_taker_allowed");
+     playsBall = playsBall && data->tmImAlive && !restartTouch_.waiting;
+--- a/src/brain/src/brain_communication.cpp
++++ b/src/brain/src/brain_communication.cpp
+@@ -568,7 +568,10 @@
+             continue;
+         // A noisy velocity must not discard the teammate's role and
+         // pass announcement. Drop only its ball observation.
+-        if (modern && snapshot.ballKnown && std::hypot(snapshot.ballVelocity.x,snapshot.ballVelocity.y)>8.)
++        // Studio accepts field samples up to 15 m/s. Allow another
++        // centimetre per second for the two rounded radio components.
++        const double maxBallSpeed=modern && snapshot.clockKind==1 && brain->useSimBallModel_ ? 15.01 : 8.;
++        if (modern && snapshot.ballKnown && std::hypot(snapshot.ballVelocity.x,snapshot.ballVelocity.y)>maxBallSpeed)
+             msg.ballLocationKnown=msg.ballDetected=false;
+         if (!std::isfinite(msg.robotPoseToField.x) || !std::isfinite(msg.robotPoseToField.y) ||
+             !std::isfinite(msg.robotPoseToField.theta) || !std::isfinite(msg.cost) ||
+@@ -687,7 +690,7 @@
+         tmStatus.ballAge = team_play::supported(msg.intent) && std::isfinite(msg.ballPosToField.z) ?
+             std::clamp(msg.ballPosToField.z,0.,8.) : msg.ballDetected ? 0. : 8.;
+         tmStatus.ballVelocity = team_play::supported(msg.intent) && std::isfinite(msg.kickDir) &&
+-            std::isfinite(msg.thetaRb) && std::hypot(msg.kickDir,msg.thetaRb) <= 8. ?
++            std::isfinite(msg.thetaRb) && std::hypot(msg.kickDir,msg.thetaRb) <= maxBallSpeed ?
+             team_play::Point{msg.kickDir,msg.thetaRb} : team_play::Point{};
+         tmStatus.role = msg.playerRole == 1 ? "striker" : "goal_keeper";
+         tmStatus.isAlive = msg.isAlive;
+--- a/src/brain/include/utils/active_player.h
++++ b/src/brain/include/utils/active_player.h
+@@ -50,6 +50,7 @@
+     Point reference;
+     enum Contest { approach, close, rolling } contest = approach;
+     std::vector<std::pair<int, double>> bids;
++    bool slowTruth = false;
+ };
+
+ struct HandoffConfirmation {
+@@ -96,10 +97,16 @@
+         // from the same delayed radio packet over many strategy ticks.
+         const double confirm=close && !screened && range<.75 && old->ball.age<.22 &&
+             choice.rollingWeight==0. && bid->second-choice.selectedTime<=.12 ? .32 : .12;
++        // A teammate's walking-kick pose may be one radio interval old.
++        // Confirm a small advantage across that interval while the same
++        // player is still actively kicking a nearby, slow ball.
++        const bool finishing=choice.slowTruth && close && !screened &&
++            choice.previous==incumbent && old->reportedActive && old->kicking &&
++            old->reportLag<=.40 && old->ball.age<=.45;
+         if (owner!=incumbent || now<since) {
+             owner=incumbent;
+             since=now;
+-        } else if (now-since>=confirm) return decide();
++        } else if (now-since>=(finishing?.35:confirm)) return decide();
+         choice.player=incumbent;
+         choice.selectedTime=bid->second;
+         return true;
+@@ -338,7 +345,8 @@
+ }
+
+ inline Selection elect(const std::vector<Agent>& agents, int self, const Ball& teamBall,
+-                       const Field& field, double deceleration, bool opponentRestart, bool ordinaryPlay=true) {
++                       const Field& field, double deceleration, bool opponentRestart, bool ordinaryPlay=true,
++                       bool currentTruth=false) {
+     Selection result;
+     const Agent* me=nullptr;
+     for (const auto& a:agents) {
+@@ -363,7 +371,7 @@
+     // while another rates the same ball at its distant predicted stop.
+     const bool selfHasFreshBall=selfEligible && me->ball.age<=.30 && !me->ball.disappeared;
+     const bool freshTeam=teamValid && teamBall.age>=0. && teamBall.age<=.35;
+-    const bool agreedTeam=freshTeam && selfHasFreshBall && distance(teamBall.position,me->ball.position)<.35 &&
++    const bool agreedTeam=!currentTruth && freshTeam && selfHasFreshBall && distance(teamBall.position,me->ball.position)<.35 &&
+         distance(teamBall.velocity,me->ball.velocity)<.65;
+     // A similarly timed and moving fused report gives different robot views
+     // a common trajectory. A delayed report from before a touch must not
+@@ -409,6 +417,7 @@
+     if (ordinaryPlay && !opponentRestart && contestBall) {
+         constexpr double rollingSpeed=1.25, transitionWidth=.45;
+         const double speed=std::hypot(contestBall->velocity.x,contestBall->velocity.y);
++        result.slowTruth=currentTruth && selfHasFreshBall && speed<rollingSpeed;
+         double nearest=1.50;
+         for (const auto& a:agents)
+             if (sameBall(a)) nearest=std::min(nearest,distance(a.position,contestBall->position));
+--- a/src/brain/include/robot_client.h
++++ b/src/brain/include/robot_client.h
+@@ -65,5 +65,5 @@
+                                 double odom_x, double odom_y, double odom_yaw, const std::string &runtime_id, bool strong, bool just_hit, int avoidance_side,
+                                 int pass_token, double x, double y, double direction, double speed, double goal_x, double goal_y,
+-                                double intercept_seconds = 0., bool controlled_approach = false);
++                                double intercept_seconds, bool controlled_approach, double field_direction, bool shot);
+
+     /**
+--- a/src/brain/src/robot_client.cpp
++++ b/src/brain/src/robot_client.cpp
+@@ -347,5 +347,5 @@
+                                        double odom_x, double odom_y, double odom_yaw, const std::string &runtime_id, bool strong, bool just_hit, int avoidance_side,
+                                        int pass_token, double x, double y, double direction, double speed, double goal_x, double goal_y,
+-                                       double intercept_seconds, bool controlled_approach)
++                                       double intercept_seconds, bool controlled_approach, double field_direction, bool shot)
+ {
+     if (!bhuman_ || !std::isfinite(real_age_ms) || real_age_ms < 0. ||
+@@ -363,4 +363,5 @@
+         {"avoidance_side", avoidance_side}, {"pass_token", pass_token}, {"intercept_seconds", intercept_seconds},
+         {"controlled_approach", controlled_approach},
++        {"kick_direction_field", field_direction}, {"open_shot", shot},
+         {"kick_snapshot", {x, y, direction, speed, goal_x, goal_y}}}.dump();
+     ballObservationPublisher_->publish(message);
+--- a/src/brain/src/brain_actions.cpp
++++ b/src/brain/src/brain_actions.cpp
+@@ -225,5 +225,6 @@
+             avoidanceSide, passToken, kick.x, kick.y, kick.dir, kick.power, kick.goal_x, kick.goal_y, interceptSeconds,
+             restart || penalty || kickoff || data->isOpponentKickingOff ||
+-            tree->getEntry<string>("gc_game_sub_state_type")=="FREE_KICK");
++            tree->getEntry<string>("gc_game_sub_state_type")=="FREE_KICK",
++            dir, std::string_view(action)=="shoot" || std::string_view(action)=="duel_shot");
+         if (config->shotStability.enabled) {
+             const bool planned = openWalkKick && data->shotTargetValid && !data->passReady;
+--- a/src/brain/include/utils/play_ball/shot.h
++++ b/src/brain/include/utils/play_ball/shot.h
+@@ -108,4 +108,7 @@
+                 std::abs(old-offset)<4.*degree) offset=old;
+             if (restart) offset=.5*(offset+.5*(best.first+best.second));
++            // Equal angular clearance to both posts for oblique Studio shots.
++            // Preserve the selected lane and hysteresis around defenders.
++            if (!screened && !restart && !duel) offset=.5*(best.first+best.second);
+             const double direction=center+offset;
+             const bool forward=std::cos(direction)>.001;

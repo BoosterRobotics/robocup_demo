@@ -1,0 +1,135 @@
+<!-- K1 controls: LT+A localizes, LT+B enables strategy and LT+X returns to manual control. The motion service reports the active mode. -->
+<root BTCPP_format="4">
+    <include path="./subtrees/subtree_cam_find_and_track_ball.xml" />
+    <include path="./subtrees/subtree_striker_play.xml" />
+    <include path="./subtrees/subtree_goal_keeper_play.xml" />
+    <include path="./subtrees/subtree_striker_freekick.xml" />
+    <include path="./subtrees/subtree_goal_keeper_freekick.xml" />
+    <include path="./subtrees/subtree_goal_keeper_penalty_kick.xml" />
+    <include path="./subtrees/subtree_striker_penalty_kick.xml" />
+    <include path="./subtrees/subtree_locate.xml" />
+    <include path="./subtrees/subtree_auto_standup_and_locate.xml" />
+    <BehaviorTree ID="MainTree">
+        <Sequence name="root">
+            <!-- control_state is initialized by BrainTree; BHuman status owns subsequent transitions. -->
+            <ReactiveSequence _while="control_state==1 || assist_kick || go_manual || assist_chase" >
+                <Speak text="manual" />
+                <SimpleChase _while="assist_chase" vx_limit="{normal_vx_limit}" vy_limit="0.1" stop_dist="0.0" stop_angle="0.3" />
+                <Sequence _while="assist_kick">
+                    <Kick speed_limit="0.9" min_msec_kick="1000"/>
+                </Sequence>
+            </ReactiveSequence>
+
+            <ReactiveSequence _while="control_state==2" name="Localize at the entry point with LT+A before resuming with LT+B">
+                <RobocupWalk />
+                <Speak text="locate" />
+                <CamScanField _while="!odom_calibrated" />
+                <SubTree ID="CamFindAndTrackBall" _autoremap="true" _while="odom_calibrated" />
+                <SelfLocate mode="external_walk" msecs_interval="300" _while="external_walk_localizing &amp;&amp; !odom_calibrated" />
+                <SelfLocateEnterField _while="!external_walk_localizing &amp;&amp; !odom_calibrated" />
+            </ReactiveSequence>
+
+            <ReactiveSequence _while="control_state==3 &amp;&amp; (!go_manual)" name="Autonomous play (LT+B)">
+                <Speak text="auto" />
+                <ReactiveSequence _while="gc_play_stopped" name="Stop all motion on StopPlay">
+                    <SetVelocity />
+                </ReactiveSequence>
+
+                <ReactiveSequence _while="!gc_play_stopped" name="Resume strategy when StopPlay clears">
+                    <SubTree ID="AutoGetUpAndLocate" _autoremap="true" />
+                    <ReactiveSequence _while="gc_is_under_penalty" name="Penalized or on the bench">
+                        <SetVelocity />
+                        <CamScanField _while="!odom_calibrated" />
+                        <SubTree ID="CamFindAndTrackBall" _autoremap="true" _while="odom_calibrated" />
+                        <SelfLocateEnterField />
+                    </ReactiveSequence>
+
+                    <ReactiveSequence _while="!gc_is_under_penalty" name="Eligible to play">
+                        <ReactiveSequence _while="gc_game_sub_state_type=='TIMEOUT'" name="Timeout (game state INITIAL)">
+                            <SetVelocity />
+                            <SubTree ID="CamFindAndTrackBall" _autoremap="true" _while="odom_calibrated" />
+                        </ReactiveSequence>
+
+                        <ReactiveSequence _while="gc_game_sub_state_type=='NONE' &amp;&amp; (!penalty_kick_active) &amp;&amp; (!opponent_intercept_only)" name="Regular play">
+                            <ReactiveSequence _while="gc_game_state=='INITIAL'" name="Stand at the entry point outside the field">
+                                <CamScanField _while="!odom_calibrated"/>
+                                <SubTree ID="CamFindAndTrackBall" _autoremap="true" _while="odom_calibrated" />
+                                <SelfLocateEnterField />
+                            </ReactiveSequence>
+
+                            <ReactiveSequence _while="gc_game_state=='READY'" name="Walk to the starting position">
+                                <MoveHead pitch="0.35" yaw="0.0" />
+                                <GoToReadyPosition vx_limit="{normal_vx_limit}" vy_limit="{normal_vy_limit}" vtheta_limit="{normal_vtheta_limit}" dist_tolerance="0.6" theta_tolerance="0.2" />
+                                <SubTree ID="Locate" _autoremap="true" />
+                            </ReactiveSequence>
+
+                            <ReactiveSequence _while="gc_game_state=='SET'" name="Stand still and wait for play to begin">
+                                <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                                <SetVelocity />
+                                <SubTree ID="Locate" _autoremap="true" />
+                            </ReactiveSequence>
+
+                            <ReactiveSequence _while="gc_game_state=='PLAY'" name="Play">
+                                <ReactiveSequence _while="team_opening_scan" name="Kicker checks the receiver and looks back at the ball">
+                                    <MoveHead pitch="{opening_scan_pitch}" yaw="{opening_scan_yaw}" />
+                                    <SetVelocity />
+                                </ReactiveSequence>
+                                <ReactiveSequence _while="team_receive_active &amp;&amp; (!team_opening_scan)" name="Receive teammate pass">
+                                    <TrackPassBall />
+                                    <ReceiveTeamPass />
+                                </ReactiveSequence>
+                                <SubTree ID="StrikerPlay" _autoremap="true" _while="player_role == 'striker' &amp;&amp; (!team_receive_active) &amp;&amp; (!team_opening_scan)" />
+                                <SubTree ID="GoalKeeperPlay" _autoremap="true" _while="player_role == 'goal_keeper' &amp;&amp; (!team_receive_active) &amp;&amp; (!team_opening_scan)" />
+                            </ReactiveSequence>
+
+                            <ReactiveSequence _while="gc_game_state=='END'" name="Match finished">
+                                <SetVelocity />
+                            </ReactiveSequence>
+                        </ReactiveSequence>
+
+                        <ReactiveSequence _while="penalty_kick_active &amp;&amp; gc_game_state=='PLAY'" name="Penalty kick">
+                            <ReactiveSequence _while="penalty_kick_defending" name="Defend the penalty">
+                                <SubTree ID="GoalKeeperPenaltyKick" _autoremap="true" _while="player_role == 'goal_keeper'" />
+                                <SetVelocity _while="player_role != 'goal_keeper'" />
+                            </ReactiveSequence>
+                            <ReactiveSequence _while="!penalty_kick_defending" name="Take the penalty">
+                                <SubTree ID="StrikerPlay" _autoremap="true" _while="player_role == 'striker' &amp;&amp; penalty_taker_allowed &amp;&amp; (!team_play_enabled)" />
+                                <SubTree ID="StrikerPenaltyKick" _autoremap="true" _while="player_role == 'striker' &amp;&amp; penalty_taker_allowed &amp;&amp; team_play_enabled" />
+                                <SetVelocity _while="player_role == 'goal_keeper' || (!penalty_taker_allowed)" />
+                            </ReactiveSequence>
+                        </ReactiveSequence>
+
+                        <ReactiveSequence _while="opponent_intercept_only" name="Block an incoming opponent restart laterally">
+                            <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                            <BlockOpponentRestart />
+                        </ReactiveSequence>
+                        <ReactiveSequence _while="team_restart_active &amp;&amp; (!opponent_intercept_only)" name="Coordinated restart">
+                            <SubTree ID="CamFindAndTrackBall" _autoremap="true" _while="!team_restart_receive &amp;&amp; (!team_restart_look_known || team_restart_kick || !odom_calibrated)" />
+                            <TrackPassBall _while="team_restart_receive" />
+                            <ReceiveTeamPass _while="team_restart_receive" />
+                            <SetPlayPosition _while="(!team_restart_kick) &amp;&amp; (!team_restart_receive)" />
+                            <RLVisionKick _while="team_restart_kick" min_msec_kick="700" max_msec_kick="6500" range="2.1" />
+                        </ReactiveSequence>
+                        <ReactiveSequence _while="gc_game_sub_state_type=='FREE_KICK' &amp;&amp; gc_game_state=='PLAY' &amp;&amp; (!penalty_kick_active) &amp;&amp; (!team_restart_active) &amp;&amp; (!opponent_intercept_only)" name="Free kick">
+                            <ReactiveSequence _while="gc_game_sub_state=='STOP'">
+                                <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                                <SubTree ID="Locate" _autoremap="true" _while="ball_location_known"/>
+                                <SetVelocity />
+                            </ReactiveSequence>
+                            <ReactiveSequence _while="gc_game_sub_state=='GET_READY'">
+                                <SubTree ID="Locate" _autoremap="true" _while="ball_location_known" />
+                                <SubTree ID="StrikerFreekick" _autoremap="true" _while="player_role == 'striker'" />
+                                <SubTree ID="GoalKeeperFreekick" _autoremap="true" _while="player_role == 'goal_keeper'"/>
+                            </ReactiveSequence>
+                            <ReactiveSequence _while="gc_game_sub_state=='SET'">
+                                <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                                <SubTree ID="Locate" _autoremap="true" _while="ball_location_known" />
+                                <SetVelocity />
+                            </ReactiveSequence>
+                        </ReactiveSequence>
+                    </ReactiveSequence>
+                </ReactiveSequence>
+            </ReactiveSequence>
+        </Sequence>
+    </BehaviorTree>
+</root>

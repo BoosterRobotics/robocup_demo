@@ -1,0 +1,11 @@
+id = "local.bhuman.k1blue5v5"
+version = "1.0.0"
+name = { en = "B-Human K1 Blue 5v5", zh = "B-Human K1 蓝队 5v5" }
+logo = "res/b-human.png"
+description = "Native B-Human team for the away side of Booster Studio's K1 5v5 pitch."
+entry = "src/main.py:BlueTeamAgent"
+debuggable = true
+
+[requirements]
+min_api_level = 10700
+models = ["Booster K1"]

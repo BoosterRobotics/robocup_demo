@@ -1,0 +1,14 @@
+<root BTCPP_format="4">
+  <include path="./subtree_cam_find_and_track_ball.xml" />
+  <BehaviorTree ID="StrikerPenaltyKick">
+    <ReactiveSequence>
+      <SubTree ID="CamFindAndTrackBall" _autoremap="true" _while="ball_location_known" />
+      <PenaltyKickApproach _while="!ball_location_known" />
+      <ReactiveSequence _while="ball_location_known">
+        <CalcKickDir />
+        <Chase _while="ball_range &gt; 1.0" vx_limit="0.35" vy_limit="0.25" vtheta_limit="0.6" dist="0.45" safe_dist="0.4" />
+        <RLVisionKick _while="ball_range &lt;= 1.0" min_msec_kick="1000" max_msec_kick="5000" range="1.2" />
+      </ReactiveSequence>
+    </ReactiveSequence>
+  </BehaviorTree>
+</root>

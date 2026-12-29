@@ -1,0 +1,19 @@
+[Unit]
+Description=Archive completed Booster vision sessions
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/mnt/vision_data
+ConditionPathIsMountPoint=/mnt/vision_data
+
+[Service]
+User=booster
+ExecStart=/usr/bin/python3 /opt/booster/vision/move_data_to_storage.py --watch --require-mount --rgb-only
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/mnt/vision_data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,54 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "BS 5v5 - Run Demo vs B-Human",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "${workspaceFolder}/scripts/bs/bs_opponent.py",
+        "--wait-home"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "BS 5v5 - Show team status",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "${workspaceFolder}/scripts/bs/bs_opponent.py",
+        "--status"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "BS 5v5 - Stop both Agents",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "${workspaceFolder}/scripts/bs/bs_opponent.py",
+        "--stop"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "BS 5v5 - Redeploy after pitch reset",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "${workspaceFolder}/scripts/bs/bs_opponent.py",
+        "--redeploy"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "BS 5v5 - Build both Agents",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "${workspaceFolder}/studio/build.sh"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

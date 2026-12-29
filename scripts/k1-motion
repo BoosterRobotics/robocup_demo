@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""K1: inspect or select one installed B-Human service, without requesting Custom."""
+import argparse
+import fcntl
+import os
+import pwd
+import resource
+import subprocess
+import sys
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+from motion_service import DATA, GATE, NAME, ROOT as CPP, load_record
+
+UNITS = {"python": "soccer-python-bhuman-motion.service", "cpp": NAME}
+USER_DIR = Path.home() / ".config/systemd/user"
+RUN = Path("/run/user") / str(os.getuid())
+WORK = Path.home() / "Workspace"
+os.environ.setdefault("XDG_RUNTIME_DIR", str(RUN))
+
+
+def ctl(*args):
+    return subprocess.check_output(["systemctl", "--user", *args], text=True).strip()
+
+
+def state(unit):
+    fields = "LoadState,ActiveState,SubState,UnitFileState,MainPID,LimitRTPRIO,LimitRTPRIOSoft,NRestarts"
+    return dict(row.split("=", 1) for row in ctl("show", unit, "-p", fields).splitlines())
+
+
+def manager():
+    pid = int(subprocess.check_output(["systemctl", "show", f"user@{os.getuid()}.service",
+                                       "-p", "MainPID", "--value"], text=True))
+    if pid <= 1 or Path(f"/proc/{pid}").owner() != "booster":
+        raise RuntimeError("Cannot verify the booster user service manager")
+    return pid, resource.prlimit(pid, resource.RLIMIT_RTPRIO)
+
+
+def fifo(pid):
+    try:
+        return pid > 1 and os.sched_getscheduler(pid) == os.SCHED_FIFO and os.sched_getparam(pid).sched_priority == 5
+    except ProcessLookupError:
+        # MainPID can exit between systemctl show and either scheduler lookup.
+        return False
+
+
+def has_gate(pid):
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            if os.readlink(fd) == str(GATE):
+                return True
+        except FileNotFoundError:
+            # A single descriptor may close while we enumerate the directory.
+            continue
+    return False
+
+
+def checked_state(unit):
+    # Type=simple reports running during model warmup, before the runner takes
+    # the instance lock. A competing runner can exit without ever opening GATE.
+    deadline = time.monotonic() + 5
+    while True:
+        s = state(unit)
+        pid = int(s["MainPID"])
+        if s["LoadState"] == "not-found":
+            return s
+        if not pid and (s["SubState"] == "auto-restart" or s["ActiveState"] in ("inactive", "failed")):
+            return s
+        if pid and s["ActiveState"] in ("active", "inactive", "failed"):
+            try:
+                if has_gate(pid):
+                    return s
+            except (FileNotFoundError, ProcessLookupError):
+                pass  # Confirm exit or check the replacement PID via systemd.
+            reason = f"Cannot verify the deployment lock for {unit} (PID={pid})"
+        else:
+            reason = f"{unit} is changing state"
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"{reason}. Check the service status before retrying.")
+        time.sleep(0.1)
+
+
+def status():
+    print("User manager rtprio (soft, hard):", manager()[1])
+    for key, unit in UNITS.items():
+        s = state(unit)
+        pid = int(s["MainPID"])
+        rt = "SCHED_FIFO 5" if fifo(pid) else ("FIFO 5 unverified" if pid else "stopped")
+        print(f"{key}: {unit} {s['UnitFileState']} {s['ActiveState']}/{s['SubState']} "
+              f"PID={pid} {rt} rtprio={s['LimitRTPRIOSoft']}:{s['LimitRTPRIO']} restarts={s['NRestarts']}")
+
+
+def setup():
+    # Keep existing administrator settings. Only the service raises the soft limit.
+    pam = Path("/etc/security/limits.d/90-soccer-python-rtprio.conf")
+    if not pam.exists():
+        subprocess.run(["sudo", "/usr/bin/tee", str(pam)], input=b"booster hard rtprio 5\n",
+                       stdout=subprocess.DEVNULL, check=True)
+    if not any(line.split() == ["booster", "hard", "rtprio", "5"] for line in pam.read_text().splitlines()):
+        raise RuntimeError(f"Existing configuration differs. Review {pam}")
+    pid, (soft, hard) = manager()
+    if 0 <= hard < 5:
+        subprocess.run(["sudo", "prlimit", "--pid", str(pid), f"--rtprio={soft}:5"], check=True)
+    for unit in UNITS.values():
+        drop = USER_DIR / (unit + ".d") / "60-control-rtprio.conf"
+        drop.parent.mkdir(parents=True, exist_ok=True)
+        if not drop.exists():
+            with drop.open("x") as stream:
+                stream.write("[Service]\nLimitRTPRIO=5:5\n")
+    ctl("daemon-reload")
+    for unit in UNITS.values():
+        s = state(unit)
+        if s["LoadState"] == "loaded" and (s["LimitRTPRIO"], s["LimitRTPRIOSoft"]) != ("5", "5"):
+            raise RuntimeError(f"Settings did not take effect. Check systemctl --user cat {unit}")
+    print("Permissions configured. Motion has not restarted. Select python or cpp when idle.")
+    status()
+
+
+def verify_checkout(key):
+    """Only the deployed checkout's strategy locks protect the C++ service."""
+    current = DATA / "current"
+    if key == "python" and not current.exists() and not current.is_symlink():
+        # A Python-only installation has neither a C++ snapshot nor a unit.
+        if ctl("show", UNITS["cpp"], "-p", "LoadState", "--value") == "not-found":
+            return
+    workspace = load_record(current)["workspace"]
+    if workspace != str(CPP):
+        raise RuntimeError(f"The C++ motion service belongs to {workspace}. "
+                           "Run scripts/k1-motion from that checkout or deploy this one first.")
+
+
+def select(key):
+    target = UNITS[key]
+    other = next(u for u in UNITS.values() if u != target)
+    with ExitStack() as locks:
+        def reserve(path):
+            f = locks.enter_context(path.open("a"))
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError(f"Lock busy at {path}. Stop strategy and return control to factory mode. Do not force a switch.") from None
+
+        # Pin the current snapshot while verifying its owner and locking the strategy.
+        reserve(GATE)
+        verify_checkout(key)
+        py_scope = "soccer-python-" + subprocess.check_output(
+            ["systemd-escape", "--path", str(WORK / "soccer-python")], text=True).strip() + ".scope"
+        reserve(RUN / (py_scope + ".lock"))
+        reserve(RUN / "soccer-python.lock")
+        # Even the first start in a new checkout must serialize with a switch.
+        (CPP / ".runtime").mkdir(exist_ok=True)
+        reserve(CPP / ".runtime/strategy-lifecycle.lock")
+        reserve(CPP / ".runtime/demo.lock")
+        for scope in (py_scope, py_scope[:-6] + "-vision.scope"):
+            if ctl("show", scope, "-p", "ActiveState", "--value") != "inactive":
+                raise RuntimeError(f"Stop {scope} before switching.")
+        t, o = checked_state(target), checked_state(other)
+        if t["LoadState"] != "loaded" or t["UnitFileState"] not in ("enabled", "disabled"):
+            raise RuntimeError(f"Deploy the demo that provides {target} before switching.")
+        if 0 <= manager()[1][1] < 5 or (t["LimitRTPRIOSoft"], t["LimitRTPRIO"]) != ("5", "5"):
+            raise RuntimeError("Run k1-motion setup first.")
+        if o["LoadState"] not in ("loaded", "not-found"):
+            raise RuntimeError(f"Check the status of {other} first.")
+        if o["LoadState"] == "loaded" and (o["UnitFileState"] == "enabled" or o["ActiveState"] != "inactive"):
+            ctl("disable", "--now", other)
+        if o["LoadState"] == "loaded" and state(other)["ActiveState"] != "inactive":
+            raise RuntimeError(f"{other} failed to stop.")
+        if t["UnitFileState"] != "enabled":
+            ctl("enable", target)
+        if t["ActiveState"] != "active" or not fifo(int(t["MainPID"])):
+            ctl("restart", target)
+            deadline = time.monotonic() + 12
+            while time.monotonic() < deadline:
+                curr = state(target)
+                pid = int(curr["MainPID"])
+                if curr["ActiveState"] == "active" and fifo(pid):
+                    break
+                if curr["SubState"] in ("failed", "auto-restart"):
+                    break
+                time.sleep(0.25)
+        status()
+        final = state(target)
+        if final["ActiveState"] != "active" or not fifo(int(final["MainPID"])):
+            raise RuntimeError(f"{target} failed the real-time scheduling check. Inspect motion.log before starting strategy.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Select a deployed motion service. Stop strategy and leave Custom first. This command never starts strategy or sends motion commands.")
+    parser.add_argument("action", choices=["status", "setup", *UNITS], nargs="?", default="status")
+    action = parser.parse_args().action
+    if pwd.getpwuid(os.getuid()).pw_name != "booster":
+        sys.exit("Run as booster on the K1. Do not run this script with sudo.")
+    try:
+        if action == "status":
+            status()
+        elif action == "setup":
+            setup()
+        else:
+            select(action)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"k1-motion: {exc}")

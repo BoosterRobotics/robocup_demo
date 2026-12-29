@@ -1,0 +1,48 @@
+# Share only the Studio tasks and portable scene settings. Studio writes the
+# chosen device and timestamps into .booster-studio/project.json.
+**/.vscode/*
+!/.vscode/tasks.json
+/.booster-studio/*
+!/.booster-studio/project.template.json
+/res/brain/
+*.agent
+
+# The simulator is a separate checkout, not a submodule of this project.
+/robocup_sim/
+
+.cache
+*.log
+*.log.gz
+*.log.[0-9]*
+build
+log
+install
+config_local.yaml
+vision_local.yaml
+build_image
+build_ros2
+dist
+.DS_Store
+.runtime/
+__pycache__/
+
+# Local diagnostics and recordings
+/docs/diagnostics/
+/src/vision/perf/*.csv
+/motion_loop_gaps.jsonl
+/sensor_gaps.jsonl
+*.rrd
+*.rrlog
+*.rrderr
+*.pcap
+*.pcapng
+
+# Local Python environments and test output
+.venv/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+compile_commands.json

@@ -1,0 +1,98 @@
+<!-- Demonstration only. Allows manual takeover and relaxes match rules. -->
+<root BTCPP_format="4">
+    <include path="./subtrees/subtree_cam_find_and_track_ball.xml" />
+    <include path="./subtrees/subtree_striker_play.xml" />
+    <include path="./subtrees/subtree_goal_keeper_play.xml" />
+    <include path="./subtrees/subtree_striker_freekick.xml" />
+    <include path="./subtrees/subtree_goal_keeper_freekick.xml" />
+    <BehaviorTree ID="MainTree">
+        <Sequence name="root">
+            <ReactiveSequence _while="control_state==1 || assist_kick || go_manual || assist_chase" >
+                <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                <SimpleChase _while="assist_chase" vx_limit="1.5" vy_limit="0.1" stop_dist="0.0" stop_angle="0.3" />
+                <Sequence _while="assist_kick">
+                    <Kick speed_limit="0.9" min_msec_kick="1000"/>
+                </Sequence>
+            </ReactiveSequence>
+
+            <ReactiveSequence _while="control_state==2" name="Localize at the entry point with LT+A before resuming with LT+B">
+                <CamScanField  _while="!odom_calibrated"/>
+                <SubTree ID="CamFindAndTrackBall" _autoremap="true" _while="odom_calibrated" />
+                <SelfLocate mode="enter_field" _while="!odom_calibrated" />
+                <!--SelfLocateEnterField /-->
+            </ReactiveSequence>
+
+            <ReactiveSequence _while="control_state==3 &amp;&amp; (!go_manual)" name="Autonomous play (LT+B)">
+
+                <ReactiveSequence _while="gc_is_under_penalty" name="Penalized or on the bench">
+                    <PrintMsg msg="Penalized or on the bench"/>
+                    <SetVelocity />
+                    <SelfLocate mode="enter_field" _while="!odom_calibrated" />
+                    <!--SelfLocateEnterField _while="!odom_calibrated" /-->
+                </ReactiveSequence>
+
+                <ReactiveSequence _while="!gc_is_under_penalty" name="Eligible to play">
+                    <PrintMsg msg="Eligible to play"/>
+                    <ReactiveSequence _while="gc_game_sub_state_type=='NONE'" name="Regular play">
+                        <PrintMsg msg="Regular play"/>
+
+                        <ReactiveSequence _while="gc_game_state=='INITIAL'" name="Stand at the entry point outside the field">
+                            <PrintMsg msg="Stand at the entry point outside the field"/>
+                            <CamScanField _while="!odom_calibrated"/>
+                            <SubTree ID="CamFindAndTrackBall" _autoremap="true" _while="odom_calibrated" />
+                            <SelfLocate mode="enter_field" />
+                            <!--SelfLocateEnterField/-->
+                        </ReactiveSequence>
+
+                        <ReactiveSequence _while="gc_game_state=='READY'" name="Walk to the starting position">
+                            <PrintMsg msg="Walk to the starting position"/>
+                            <CamScanField />
+                            <MoveToPoseOnField x="-2.0" _while="player_role == 'striker'" vtheta_limit="2.0"  vx_limit="1.2" />
+                            <MoveToPoseOnField x="-5.5" _while="player_role == 'goal_keeper'" vtheta_limit="2.0"  vx_limit="1.2" />
+                            <SelfLocate mode="trust_direction" />
+                            <WaveHand _while="we_just_scored" action="start" />
+                        </ReactiveSequence>
+
+                        <ReactiveSequence _while="gc_game_state=='SET'" name="Stand still and wait for play to begin">
+                            <PrintMsg msg="Stand still and wait for play to begin"/>
+                            <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                            <SetVelocity />
+                            <WaveHand action="stop" />
+                        </ReactiveSequence>
+
+                        <ReactiveSequence _while="gc_game_state=='PLAY'" name="Play">
+                            <PrintMsg msg="Play"/>
+                            <SubTree ID="StrikerPlay" _autoremap="true" _while="player_role == 'striker'" />
+                            <SubTree ID="GoalKeeperPlay" _autoremap="true" _while="player_role == 'goal_keeper'" />
+                        </ReactiveSequence>
+
+                        <ReactiveSequence _while="gc_game_state=='END'" name="Match finished">
+                            <PrintMsg msg="Match finished"/>
+                            <SetVelocity />
+                        </ReactiveSequence>
+                    </ReactiveSequence>
+
+                    <ReactiveSequence _while="opponent_intercept_only" name="Block laterally until the opponent restart is released">
+                        <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                        <BlockOpponentRestart />
+                    </ReactiveSequence>
+                    <ReactiveSequence _while="gc_game_sub_state_type=='FREE_KICK' &amp;&amp; gc_game_state=='PLAY' &amp;&amp; (!opponent_intercept_only)" name="Free kick">
+                        <PrintMsg msg="Free kick"/>
+                        <ReactiveSequence _while="gc_game_sub_state=='STOP'">
+                            <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                            <SetVelocity />
+                        </ReactiveSequence>
+                        <ReactiveSequence _while="gc_game_sub_state=='GET_READY'">
+                            <SubTree ID="StrikerFreekick" _autoremap="true" _while="player_role == 'striker'" />
+                            <SubTree ID="GoalKeeperFreekick" _autoremap="true" _while="player_role == 'goal_keeper'"/>
+                        </ReactiveSequence>
+                        <ReactiveSequence _while="gc_game_sub_state=='SET'">
+                            <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+                            <SetVelocity />
+                        </ReactiveSequence>
+                    </ReactiveSequence>
+                </ReactiveSequence>
+            </ReactiveSequence>
+        </Sequence>
+    </BehaviorTree>
+</root>

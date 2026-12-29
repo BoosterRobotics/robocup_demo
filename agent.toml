@@ -1,0 +1,11 @@
+id = "com.booster.k1demo.five"
+version = "1.7.0"
+name = { en = "K1 Demo 5v5", zh = "K1 Demo 五人队" }
+logo = "res/logo.png"
+description = "K1 5v5 C++ Brain for Booster Studio Soccer Tournament Pro"
+entry = "studio/agent/main.py:DemoTeamAgent"
+debuggable = true
+
+[requirements]
+min_api_level = 10700
+models = ["Booster K1"]

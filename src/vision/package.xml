@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<package format="3">
+    <name>vision</name>
+    <version>1.0.0</version>
+    <description>RoboCup camera ingestion, TensorRT detection and segmentation, and ground projection.</description>
+    <maintainer email="guwen@boosterobotics.com">Gu Wen</maintainer>
+    <license>BSD</license>
+    <buildtool_depend>ament_cmake</buildtool_depend>
+    <depend>ament_index_cpp</depend>
+    <depend>boost</depend>
+    <depend>libopencv-dev</depend>
+    <depend>libpcl-all-dev</depend>
+    <depend>yaml-cpp</depend>
+    <exec_depend>launch</exec_depend>
+    <exec_depend>launch_ros</exec_depend>
+    <depend>rclcpp</depend>
+    <depend>rcpputils</depend>
+    <depend>std_msgs</depend>
+    <depend>image_transport</depend>
+    <depend>sensor_msgs</depend>
+    <depend>geometry_msgs</depend>
+    <depend>tf2</depend>
+    <depend>booster_msgs</depend>
+    <depend>builtin_interfaces</depend>
+    <depend>vision_interface</depend>
+
+    <export>
+      <build_type>ament_cmake</build_type>
+    </export>
+</package>

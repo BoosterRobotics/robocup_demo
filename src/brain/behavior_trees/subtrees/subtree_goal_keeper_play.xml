@@ -1,0 +1,36 @@
+<root BTCPP_format="4">
+   <include path="./subtree_cam_find_and_track_ball.xml" />
+   <include path="./subtree_find_ball.xml" />
+   <include path="./subtree_locate.xml" />
+   <BehaviorTree ID="GoalKeeperPlay">
+      <ReactiveSequence>
+         <Analyze2 />
+         <SelfLocate mode="trust_direction" />
+         <SubTree ID="Locate" _autoremap="true" _while="decision!='find'" />
+
+         <ReactiveSequence _while="wait_for_opponent_kickoff" name="Wait for the opponent kickoff">
+            <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+            <SetVelocity />
+         </ReactiveSequence>
+
+         <ReactiveSequence _while="!wait_for_opponent_kickoff" name="Regular goalkeeper play">
+            <Sequence _while="ball_out">
+               <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+               <GoBackInField />
+               <SubTree ID="Locate" _autoremap="true" _while="decision!='find'" />
+            </Sequence>
+
+            <ReactiveSequence _while="!ball_out">
+               <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+               <CalcKickDir />
+               <RLVisionKick _while="goalie_mode == 'block_kick' || goalie_mode == 'intercept_kick'"
+                  goalie_session="true" min_msec_kick="1500" max_msec_kick="7000" range="3.5" />
+               <GoalieIdleHome _while="goalie_mode == 'guard_idle'"
+                  dist_to_goalline="1.0" vx_limit="1.2" vy_limit="0.8" vtheta_limit="1.5"
+                  pos_tolerance="0.45" theta_tolerance="0.40" />
+               <Intercept2 _while="goalie_mode == 'guard_defend'" dist_to_goalline="1.0" />
+            </ReactiveSequence>
+         </ReactiveSequence>
+      </ReactiveSequence>
+   </BehaviorTree>
+</root>

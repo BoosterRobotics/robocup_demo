@@ -1,0 +1,5 @@
+[python]
+obfuscation = false
+
+[platform]
+supports = ["sim_x86_64"]

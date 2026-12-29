@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>brain</name>
+  <version>0.0.0</version>
+  <description>RoboCup state estimation, team coordination, behavior trees and motion requests.</description>
+  <maintainer email="lishuai@boosterobotics.com">lishuai</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <depend>rclcpp</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>behaviortree_cpp</depend>
+  <depend>eigen</depend>
+  <depend>libopencv-dev</depend>
+  <depend>yaml-cpp</depend>
+  <depend>geometry_msgs</depend>
+  <depend>booster_interface</depend>
+  <depend>game_controller_interface</depend>
+  <depend>vision_interface</depend>
+  <depend>booster_msgs</depend>
+  <depend>robocup_common</depend>
+  <!-- The full workspace build can schedule launch-only nodes together.
+       Keep the normal dependency closure for colcon and partial builds. -->
+  <exec_depend condition="$ROBOCUP_PARALLEL_NODES != '1'">bhuman_motion</exec_depend>
+  <exec_depend condition="$ROBOCUP_PARALLEL_NODES != '1'">game_controller</exec_depend>
+  <exec_depend condition="$ROBOCUP_PARALLEL_NODES != '1'">vision</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_geometry_msgs</depend>
+
+  <!-- Generate custom messages. -->
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

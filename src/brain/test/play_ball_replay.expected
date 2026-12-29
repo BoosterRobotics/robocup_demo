@@ -1,0 +1,24 @@
+carpet_pass pass 3 3 0.9138 0.0000
+  candidate 3 ok 0.9138 0.0000 4.0000 0.0000
+  delivery 1.9616 6.4132 2.8130
+simulation_pass pass 3 3 0.9138 0.0000
+  candidate 3 ok 0.9138 0.0000 4.0000 0.0000
+  delivery 3.1198 16.2215 2.0343
+pressured_pass pass 3 3 0.6762 0.0000
+  candidate 3 ok 0.6762 0.0000 4.0000 -0.5000
+  delivery 3.1305 16.3331 2.0449
+closed_exit clear 0 -1 -0.4400 0.0500
+  candidate 3 departure_blocked 0.0000 0.0000 4.0000 0.0000
+  clear 0 2.9643 -0.4614 3.0000 0.1923 0 0
+receiver_lost clear 0 -1 0.0100 0.0500
+  clear 0 2.0060 -0.3092 2.0000 0.1916 0 0
+open_goal shoot 0 -1 0.0000 0.0500
+  shoot 0 7.1200 -0.0270 20.0000 0.9993 1 0
+own_goal_outlet clear 0 -1 0.0100 0.0500
+  candidate 2 range 0.0000 0.0000 0.0000 0.0000
+  clear 0 4.9986 -0.1740 11.0000 1.2500 0 0
+duel_initial duel_pass 4 4.4275 -1.2672 4.6053 0.0000 0 1
+duel_retained duel_pass 4 4.4575 -1.2672 4.6053 0.0000 0 1
+duel_reselected duel_clear 0 5.5299 -1.0652 5.6316 0.0000 0 1
+goal_kick_clear clear 0 -1.5392 2.4600 15.5800 0.8155 0 0
+near_post_clear goal_mouth_clear 0 -6.4907 -5.1445 20.0000 0.0000 0 1

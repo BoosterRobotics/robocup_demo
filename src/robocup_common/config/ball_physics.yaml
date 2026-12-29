@@ -1,0 +1,5 @@
+ball_physics:
+  # Use one positive rolling deceleration a (0.05-3.0 m/s^2) for the whole team.
+  # Pass planning uses v0^2 = v_receive^2 + 2ad. Prediction and motion apply -a along the velocity.
+  # Rebuild, redeploy motion and restart Brain after edits. Calibrate simulated turf separately.
+  rolling_deceleration: 0.10

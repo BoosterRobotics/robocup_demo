@@ -1,0 +1,21 @@
+<!-- Scan twice with a half-turn between scans, then return to the ready position. -->
+
+<root BTCPP_format="4" >
+  <BehaviorTree ID="FindBall">
+     <Sequence name="root">
+        <ReactiveSequence>
+            <GoBackInField />
+            <CamFastScan />
+        </ReactiveSequence>
+        <TurnOnSpot rad="3.14"  towards_ball="true"/>
+        <ReactiveSequence>
+            <GoBackInField />
+            <CamFastScan />
+        </ReactiveSequence>
+        <ReactiveSequence>
+          <GoToReadyPosition  vx_limit="0.7" />
+          <Sleep msec="5000" />
+        </ReactiveSequence>
+      </Sequence>
+  </BehaviorTree>
+</root>

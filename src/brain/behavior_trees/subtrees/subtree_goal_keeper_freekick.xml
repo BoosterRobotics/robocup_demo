@@ -1,0 +1,15 @@
+<root BTCPP_format="4" >
+   <include path="./subtree_cam_find_and_track_ball.xml" />
+   <include path="./subtree_find_ball.xml" />
+   <include path="./subtree_locate.xml" />
+   <BehaviorTree ID="GoalKeeperFreekick">
+      <ReactiveSequence >
+         <SubTree ID="CamFindAndTrackBall" _autoremap="true" />
+         <CamScanField _while="!ball_location_known" />
+         <GoToReadyPosition _while="!ball_location_known" vx_limit="0.7" vy_limit="0.4" vtheta_limit="0.8" />
+         <CamScanField _while="ball_location_known" />
+         <GoToGoalBlockingPosition _while="ball_location_known" dist_to_goalline="1.0" />
+         <SelfLocate mode="trust_direction" _while="odom_calibrated" />
+      </ReactiveSequence>
+   </BehaviorTree>
+</root>

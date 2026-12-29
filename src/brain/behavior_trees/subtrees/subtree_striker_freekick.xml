@@ -1,0 +1,25 @@
+<root BTCPP_format="4" >
+   <include path="./subtree_cam_find_and_track_ball.xml" />
+   <include path="./subtree_find_ball.xml" />
+   <include path="./subtree_locate.xml" />
+   <BehaviorTree ID="StrikerFreekick">
+      <ReactiveSequence>
+         <ReactiveSequence _while="gc_is_sub_state_kickoff_side" name="Move into position for our free kick">
+            <CamTrackBall _while="ball_location_known" />
+            <CalcKickDir />
+            <SubTree ID="FindBall" _while="!(ball_location_known || tm_ball_pos_reliable)" _autoremap="true" />
+            <GoToFreekickPosition _while="ball_location_known || tm_ball_pos_reliable" side="attack" vx_limit="0.7" vy_limit="0.4" />
+         </ReactiveSequence>
+         <ReactiveSequence _while="!gc_is_sub_state_kickoff_side" name="Move into position to defend a free kick">
+            <CamTrackBall _while="ball_location_known" />
+            <CamFindBall
+               _while="gc_opponent_set_play_search_direction != 0 &amp;&amp; (!ball_location_known)" />
+            <MoveToFarSetPlaySearchArea
+               _while="gc_opponent_set_play_search_direction != 0" />
+            <CalcKickDir />
+            <SubTree ID="FindBall" _while="!(ball_location_known || tm_ball_pos_reliable)" _autoremap="true" />
+            <GoToFreekickPosition _while="ball_location_known || tm_ball_pos_reliable" side="defense" vx_limit="0.7" vy_limit="0.4" />
+         </ReactiveSequence>
+      </ReactiveSequence>
+   </BehaviorTree>
+</root>

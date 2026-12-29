@@ -1,0 +1,148 @@
+camera:
+  type: d-robotics
+  pose_source: bhuman # K1 neck pose; camera.extrin adds the neck-to-camera offset once
+  # Use scripts/camera_transport.sh tcp|topic on Orin to switch the X5 service too.
+  transport: tcp
+  forward_topic: /booster_vision/rgb # Same NV12/stamp, consumed by brain/Rerun.
+  forward_fps: 20.0 # RGB + CameraInfo ROS publishing limit only; detection still uses 60 Hz TCP. 0 = unlimited.
+  tcp:
+    host: 192.168.127.10
+    port: 7654
+    frame_id: head_color_optical_frame
+  camera_info_topic: /boostercamera/head/rgb/camera_info
+  intrin_wait_timeout_sec: 3.0 # CameraInfo in topic mode; TCP waits 5 s for the left rectified K.
+  intrin:
+    fx: 213.079803
+    fy: 213.079803
+    cx: 277.677612
+    cy: 231.789886
+    distortion_model: 0
+    distortion_coeffs:
+      []
+  extrin:
+    -
+      - 0.0
+      - 0.0
+      - 1.0
+      - 0.060100
+    -
+      - -1.0
+      - 0.0
+      - 0.0
+      - 0.035100
+    -
+      - 0.0
+      - -1.0
+      - 0.0
+      - 0.092770
+    -
+      - 0
+      - 0
+      - 0
+      - 1
+  pitch_compensation: 0
+  yaw_compensation: 0
+  z_compensation: 0
+detection_model:
+  cuda_graph: true  # TensorRT 10.3 detection only; false restores per-frame enqueueV3.
+  model_path: ./src/vision/model/k1_digua_20260611_det.engine
+  confidence_threshold: 0.2
+  nms_threshold: 0.4
+  classnames: [Ball, Goalpost, Person, LCross, TCross, XCross, PenaltyPoint, Opponent, BRMarker]
+  post_process:
+    single_ball_assumption: false
+    confidence_thresholds:
+      Ball: 0.4
+      Goalpost: 0.4
+      Person: 0.4
+      LCross: 0.3
+      TCross: 0.3
+      XCross: 0.3
+      PenaltyPoint: 0.3
+      Opponent: 0.4
+      BRMarker: 0.2
+robot_color_classifier:
+  enabled: true  # Classify red and blue shirts on standing robots.
+field_lines:
+  width: 0.05  # metres
+  circle_radius: 1.5  # metres, match brain's field dimensions
+segmentation_model:
+  enabled: false  # Use B-Human scanlines. Only true loads the legacy YOLO segmentor.
+  model_path: ./src/vision/model/best_seg_orin_10.3.engine
+  confidence_threshold: 0.3
+  nms_threshold: 0.9
+# Topic mode only. BHuman TCP replaces the X5 depth publisher; vision disables
+# depth input/recording automatically in TCP mode (geometric ranging stays active).
+use_depth: true
+ball_pose_estimator:
+  use_depth: false
+  # Supported sizes: 3 (0.090 m), 4 (0.095 m), 5 (0.105 m).
+  ball_size: 3
+  # Ball-only additive offsets in the robot base frame, unit: metre (m).
+  # ROS base axes: +x is forward, +y is left; negative values shift backward/right.
+  # Applied after ball-center ranging:
+  #   output_x = measured_x + x_compensation
+  #   output_y = measured_y + y_compensation
+  # Example: x_compensation: 0.05 adds 5 cm forward;
+  #          y_compensation: -0.02 adds 2 cm to the right.
+  x_compensation: 0.00
+  y_compensation: 0.00
+  down_sample_leaf_size: 0.01
+  cluster_distance_threshold: 0.01
+  fitting_distance_threshold: 0.01
+  minimum_cluster_size: 150
+  filter_distance: 1.2
+  check_ball_height: true
+  # BHuman RobotBallPerceptor / MeasurementCovarianceProvider defaults.
+  radius_tolerance_factor: 0.5
+  radius_tolerance_px: 2.0
+  rotation_deviation: [0.02, 0.06]       # radians, moving
+  rotation_deviation_stand: [0.02, 0.04]
+
+# Consumed by brain using this same merged vision configuration.
+# BHuman Default/K1; mm-based deviations/distances converted to metres.
+# Disabled upstream: size-based distance blend, estimated ellipse centre,
+# other-half rejection. No guessed detections or fabricated foot contacts.
+ball_tracking:
+  process_position_stddev: 0.0001
+  process_velocity_stddev: 0.001
+  odometry_translation_deviation: 0.5
+  odometry_rotation_deviation: 0.5
+  initial_state_weight: 0.1
+  # Rolling deceleration: src/robocup_common/config/ball_physics.yaml
+  min_speed: 0.08
+  max_speed: 35.0
+  previous_percept_timeout: 0.7
+  reset_timeout: 4.0
+  percept_buffer_timeout: 0.6
+  rolling_measurements: 8
+  max_hypotheses: 10
+  near_count: 2
+  far_count: 1
+  near_distance: 0.4
+  far_distance: 0.8
+  far_threshold: 1.337
+  # ROS integration limits; these are not BHuman filter tuning values.
+  max_observation_age: 1.0        # B-Human WalkingEngine last percept limit
+  max_odom_lookup_age: 0.05       # BHuman: maximum time on either side and wait for the next pose
+  max_camera_pose_age: 0.04       # old 40 ms sync warning now rejects ball observations
+  log_interval: 1.0                 # seconds; emitted to vision.log via diagnostics topic
+human_like_pose_estimator:
+  use_depth: false
+  down_sample_leaf_size: 0.01
+  fitting_distance_threshold: 0.01
+  statistic_outlier_multiplier: 0.01
+field_marker_pose_estimator:
+  refine: false
+  line_segment_area_threshold: 75
+calibration:
+  sync_max_time_diff_ms: 1400
+  offset:
+    exclude_distance: 2.0
+    zero_translation: true
+    field_marker_path: ./src/vision/config/field.yaml
+  handeye:
+    calibration_time: 2026-04-11-09-47-23
+    reprojection_error: 2.5350552245663476
+misc:
+  save_data_nonstationary: true

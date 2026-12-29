@@ -1,0 +1,53 @@
+{
+  "platform": "Ubuntu 22.04 / K1 aarch64 / JetPack 6.2",
+  "bundles": {
+    "onnxruntime": {
+      "file": "deps/cache/onnxruntime-1.22.0-linux-aarch64.tar.gz",
+      "root": "onnxruntime-linux-aarch64-1.22.0",
+      "required": [
+        "include/onnxruntime_cxx_api.h",
+        "lib/libonnxruntime.so"
+      ],
+      "source": "Microsoft ONNX Runtime v1.22.0 headers and K1 installed 1.22.0 ARM64 wheel library; independent copied development layout",
+      "sha256": "348ca7ec347ce63536759b58c6484d467ca843f0c6df7b33145278262525a710",
+      "size": 7789855
+    },
+    "rerun": {
+      "file": "deps/cache/rerun-sdk-0.19.0-linux-aarch64.tar.gz",
+      "root": "rerun-sdk-0.19.0-linux-aarch64",
+      "required": [
+        "include/rerun.hpp",
+        "lib/cmake/rerun_sdk/rerun_sdkConfig.cmake",
+        "lib/librerun_sdk.a",
+        "lib/librerun_c__linux_arm64.a",
+        "lib/libarrow.a",
+        "lib/libarrow_bundled_dependencies.a"
+      ],
+      "source": "Exported verified Rerun 0.19.0 ARM64 C++ installed prefix on K1; includes bundled Arrow static libraries",
+      "sha256": "2a31f8e19f02d997b24f590a8921caebc6c01231b2e37ddc58e740bbfb613373",
+      "size": 19825763
+    }
+  },
+  "assets": {
+    "src/bhuman_motion/models/K1_fast_standup.onnx": "adae2f0021e3a6c9adabe7df6095e01c86b5226c72834f475ff164cd9ee8aba5",
+    "src/bhuman_motion/models/K1_getup.onnx": "44ee5ddb2b64c79b511ed0914ec40fee81b03987061b130ed17bf546e47cc486",
+    "src/bhuman_motion/models/K1_kick_inner.onnx": "7fb9ea33c36e14332861025f22e92f2f4a7ae7681f4532bdd6e1e78975fe3452",
+    "src/bhuman_motion/models/K1_kick_inner_soft.onnx": "7943b41c76c841b663d84024168be5ef4ef0af4f5a3524415a40f8665f028da2",
+    "src/bhuman_motion/models/K1_walk.onnx": "9d1ec18504cb9d05ec708b9430783a2331cabf5415fc0db81c6318472e948e8f",
+    "src/vision/model/best_digua_10.3.engine": "f9538e4b25978b187f354da21e027c1c1b22e51ef1add1636395527ab05771b6",
+    "src/vision/model/best_digua_1223_10.3.engine": "b6f61706a65a6aebcce10bbd87fb32440106c8c30f0be9ab9b97680597f078f7",
+    "src/vision/model/best_digua_second_10.3.engine": "bb44bd6b11ad3e3b5a84158d2679d6df15f96aba0422034c8f6a2372fc477641",
+    "src/vision/model/best_seg_orin.engine": "14a795a792e1195a956164af1221110fa55de69ba621b8a65982ee2b0baaf0cf",
+    "src/vision/model/best_seg_orin_10.3.engine": "b10e505fbd09c819ce853598ae977ae7aec1e82c59180140c342412f34e91a09",
+    "src/vision/model/k1_0115_digua_seg.engine": "c319c2d16d833c19909f163d980e8f08fc4a971a085ed575d951f6204fc9264c",
+    "src/vision/model/k1_digua_20260611_det.engine": "2c2399a2461b797ebe05bea90e64f0ef730791b83a9187249ea061588af8fa0b",
+    "src/vision/model/k1_realsense_0120.engine": "5fac1256d3a996635897179932808f73f668e1e52292106b03ee300804ca587f",
+    "src/vision/thirdparty/lib/libceres.so": "0d58d57f44076a83eb9907421438423467d7506cbf3aceb53b3760ac67e486de",
+    "src/vision/thirdparty/lib/libceres.so.2.2.0": "0d58d57f44076a83eb9907421438423467d7506cbf3aceb53b3760ac67e486de",
+    "src/vision/thirdparty/lib/libceres.so.4": "0d58d57f44076a83eb9907421438423467d7506cbf3aceb53b3760ac67e486de",
+    "src/vision/thirdparty/lib/libceres_cuda_kernels.a": "008bf4bebff429b3f3997a390d2c48c5e4b62c4f2fef46c13ab3288d7b85c626"
+  },
+  "tools": {
+    "scripts/x5/update_x5": "4ae65816aa0b48d2e6b9ac9f6ae316fe94d671a45e7b01e417eb723a8f260b3a"
+  }
+}
