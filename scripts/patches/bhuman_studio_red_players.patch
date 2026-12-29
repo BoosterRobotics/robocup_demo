@@ -1,0 +1,359 @@
+--- a/Config/Scenarios/BoosterStudio/threads.cfg
++++ b/Config/Scenarios/BoosterStudio/threads.cfg
+@@ -21,6 +21,7 @@
+       {representation = RobotModel; provider = MotionProvider;},
+       {representation = TorsoMatrix; provider = MotionProvider;},
+ 
++      {representation = StudioPlayers; provider = StudioCameraProvider;},
+       {representation = BallPercept; provider = StudioCameraProvider;},
+       {representation = BallSpecification; provider = ConfigurationDataProvider;},
+       {representation = BodyContour; provider = BodyContourProvider;},
+@@ -78,7 +79,7 @@
+       {representation = FilteredBallPercepts; provider = BallPerceptFilter;},
+       {representation = GameControllerData; provider = StudioRefereeProvider;},
+       {representation = GameState; provider = GameStateProvider;},
+-      {representation = GlobalOpponentsModel; provider = GlobalOpponentsTracker;},
++      {representation = GlobalOpponentsModel; provider = StudioOpponentProvider;},
+       {representation = GlobalTeammatesModel; provider = GlobalTeammatesTracker;},
+       {representation = HeadLimits; provider = ConfigurationDataProvider;},
+       {representation = HeadMotionRequest; provider = SkillBehaviorControl;},
+@@ -96,7 +97,7 @@
+       {representation = LibWalk; provider = LibWalkProvider;},
+       {representation = MassCalibration; provider = ConfigurationDataProvider;},
+       {representation = MotionRequest; provider = SkillBehaviorControl;},
+-      {representation = ObstacleModel; provider = ObstacleModelProvider;},
++      {representation = ObstacleModel; provider = StudioObstacleProvider;},
+       {representation = Odometer; provider = OdometerProvider;},
+       {representation = PassEvaluation; provider = PassEvaluationProvider;},
+       {representation = PassTargetEvaluation; provider = PassTargetEvaluator;},
+--- a/Src/Apps/BoosterStudio/StudioIO.h
++++ b/Src/Apps/BoosterStudio/StudioIO.h
+@@ -63,6 +63,8 @@
+     unsigned time;
+     int width, height;
+     float fx, fy, cx, cy;
++    Triple capturePose; // red field x/y in mm and yaw in radians
++    bool paired;
+     std::vector<Landmark> landmarks;
+     std::vector<std::array<float, 4>> lines; // two robot-relative endpoints in mm
+   };
+@@ -91,6 +93,10 @@
+     std::string state, skill, motion, playerState, localization;
+     bool penalized = false;
+     std::array<float, 3> robotPose{}; // Own-team field coordinates: mm, mm, radians.
++    std::vector<std::array<float, 2>> opponentsOnField;
++    std::vector<Triple> obstacles; // current relative x/y in mm and Obstacle::Type
++    bool paired = false;
++    float targetDirection = 0.f;
+   };
+   extern Input<Triple> fieldPose; // own-team x/y in mm and heading in radians
+   extern Input<Sensors> sensors;
+--- a/Src/Apps/BoosterStudio/StudioIO.cpp
++++ b/Src/Apps/BoosterStudio/StudioIO.cpp
+@@ -26,6 +26,9 @@
+ #include "Representations/Infrastructure/SensorData/SystemSensorData.h"
+ #include "Representations/Modeling/BallModel.h"
+ #include "Representations/Modeling/RobotPose.h"
++#include "Representations/Modeling/GlobalOpponentsModel.h"
++#include "Representations/Modeling/ObstacleModel.h"
++#include "Platform/Time.h"
+ #include "Representations/MotionControl/DampingState.h"
+ #include "Representations/MotionControl/MotionInfo.h"
+ #include "Representations/MotionControl/MotionRequest.h"
+@@ -113,10 +116,69 @@
+ };
+ MAKE_MODULE(StudioGroundTruthPoseProvider);
+ 
++// Send the exposure and its pose through the same Color -> Cognition
++// packet as FrameInfo and BallPercept. No reads of the latest camera here.
++STREAMABLE(StudioPlayers,
++{,
++  (Pose2f) capturePose,
++  (bool)(false) paired,
++  (std::vector<Obstacle>) bodies,
++});
++
++MODULE(StudioObstacleProvider,
++{,
++  REQUIRES(FrameInfo),
++  REQUIRES(StudioPlayers),
++  REQUIRES(RobotPose),
++  PROVIDES(ObstacleModel),
++});
++class StudioObstacleProvider : public StudioObstacleProviderBase
++{
++  void update(ObstacleModel& model) override
++  {
++    model.obstacles.clear();
++    const auto& capture = theStudioPlayers.capturePose;
++    // FrameInfo is exposure time. Use the live simulation clock for age.
++    // The camera can arrive a clock tick ahead of /clock.
++    if(static_cast<int>(Time::getCurrentSystemTime() - theFrameInfo.time) > 300 ||
++       (capture.translation - theRobotPose.translation).squaredNorm() > 1000.f * 1000.f)
++      return;
++    const Pose2f toCurrent = theRobotPose.inverse() * capture;
++    for(const auto& body : theStudioPlayers.bodies)
++      model.obstacles.emplace_back(body.covariance, toCurrent * body.center,
++                                   180.f, theFrameInfo.time, body.type);
++  }
++};
++MAKE_MODULE(StudioObstacleProvider);
++
++MODULE(StudioOpponentProvider,
++{,
++  REQUIRES(ObstacleModel),
++  REQUIRES(RobotPose),
++  PROVIDES(GlobalOpponentsModel),
++});
++class StudioOpponentProvider : public StudioOpponentProviderBase
++{
++  void update(GlobalOpponentsModel& model) override
++  {
++    model.opponents.clear();
++    model.numOfPenalizedOpponents = model.numOfUnknownOpponents = 0;
++    for(const auto& body : theObstacleModel.obstacles)
++      if(body.isOpponent())
++      {
++        auto& opponent = model.opponents.emplace_back();
++        opponent.position = theRobotPose * body.center;
++        opponent.unidentified = true; // Studio does not identify jerseys.
++      }
++  }
++};
++MAKE_MODULE(StudioOpponentProvider);
++
+ MODULE(StudioCameraProvider,
+ {,
+   PROVIDES(FrameInfo),
+   REQUIRES(BallSpecification),
++  PROVIDES(StudioPlayers),
+   PROVIDES(BallPercept),
+   PROVIDES(FieldLines),
+   PROVIDES(FieldLineIntersections),
+@@ -129,6 +191,23 @@
+   void update(FrameInfo& f) override { f.time = image->time; }
+   // A small nonzero measurement covariance keeps the native filters well-conditioned.
+   static Matrix2f covariance() { return Matrix2f::Identity() * 100.f; }
++  void update(StudioPlayers& players) override
++  {
++    const auto& pose = image->capturePose;
++    players.capturePose = Pose2f(pose[2], pose[0], pose[1]);
++    players.paired = image->paired;
++    players.bodies.clear();
++    for(const auto& mark : image->landmarks)
++    {
++      Obstacle::Type type;
++      if(mark.kind == "Opponent") type = Obstacle::opponent;
++      else if(mark.kind == "Teammate") type = Obstacle::teammate;
++      else if(mark.kind == "Person" || mark.kind == "Robot") type = Obstacle::someRobot;
++      else if(mark.kind == "FallenRobot") type = Obstacle::fallenSomeRobot;
++      else continue;
++      players.bodies.emplace_back(covariance(), Vector2f(mark.x, mark.y), 180.f, image->time, type);
++    }
++  }
+   void update(BallPercept& ball) override
+   {
+     ball.status = BallPercept::notSeen;
+@@ -361,12 +440,20 @@
+     const auto& pose = readBoard<RobotPose>("RobotPose");
+     const auto& ball = readBoard<BallModel>("BallModel");
+     if(state.playerState != GameState::unstiff) activated = true;
+-    std::lock_guard lock(Studio::outputMutex);
+-    Studio::decision = {readBoard<FrameInfo>("FrameInfo").time, ball.timeWhenLastSeen,
++    Studio::Decision result{readBoard<FrameInfo>("FrameInfo").time, ball.timeWhenLastSeen,
+       TypeRegistry::getEnumName(state.state), TypeRegistry::getEnumName(skill.skill),
+       TypeRegistry::getEnumName(motion.motion), TypeRegistry::getEnumName(state.playerState),
+       TypeRegistry::getEnumName(pose.quality), state.isPenalized(),
+-      {pose.translation.x(), pose.translation.y(), pose.rotation}};
++      {pose.translation.x(), pose.translation.y(), pose.rotation}, {}, {}};
++    if(motion.motion == MotionRequest::walkToBallAndKick || motion.motion == MotionRequest::dribble)
++      result.targetDirection = motion.targetDirection;
++    for(const auto& opponent : readBoard<GlobalOpponentsModel>("GlobalOpponentsModel").opponents)
++      result.opponentsOnField.push_back({opponent.position.x(), opponent.position.y()});
++    for(const auto& body : readBoard<ObstacleModel>("ObstacleModel").obstacles)
++      result.obstacles.push_back({body.center.x(), body.center.y(), static_cast<float>(body.type)});
++    result.paired = readBoard<StudioPlayers>("StudioPlayers").paired;
++    std::lock_guard lock(Studio::outputMutex);
++    Studio::decision = std::move(result);
+   }
+ };
+ REGISTER_EXECUTION_UNIT(StudioCognition)
+--- a/Src/Apps/BoosterStudio/Player.cpp
++++ b/Src/Apps/BoosterStudio/Player.cpp
+@@ -80,12 +80,22 @@
+     sample = Studio::Sensors{ms + 100000u, ms + 100000u, q, dq, torque, rpy, gyro, acc, battery};
+   }
+   void detections(unsigned ms, int width, int height, std::array<float, 4> lens,
+-                  std::vector<Studio::Landmark> landmarks, std::vector<std::array<float, 4>> lines)
++                  std::vector<Studio::Landmark> landmarks, std::vector<std::array<float, 4>> lines,
++                  std::optional<Studio::Triple> capturePose)
+   {
+     if(width <= 0 || height <= 0 || lens[0] <= 0 || lens[1] <= 0)
+       throw std::invalid_argument("Invalid detection camera intrinsics");
++    // Older scenes only publish the live field pose. Snapshot it at input,
++    // never on a later Cognition tick.
++    const bool paired = capturePose.has_value();
++    if(!paired)
++    {
++      std::lock_guard lock(Studio::fieldPose.mutex);
++      if(!Studio::fieldPose.latest) return;
++      capturePose = *Studio::fieldPose.latest;
++    }
+     Studio::camera.put({ms + 100000u, width, height, lens[0], lens[1], lens[2], lens[3],
+-                        std::move(landmarks), std::move(lines)});
++                        *capturePose, paired, std::move(landmarks), std::move(lines)});
+   }
+   void audio(unsigned ms, const py::bytes& pcm)
+   {
+@@ -131,6 +141,10 @@
+     out["penalized"] = d.penalized;
+     out["localization"] = d.localization;
+     out["robotPose"] = d.robotPose;
++    out["opponentsOnFieldMm"] = d.opponentsOnField;
++    out["obstaclesRelativeMm"] = d.obstacles;
++    out["targetDirectionRad"] = d.targetDirection;
++    out["playerPosePaired"] = d.paired;
+     out["ballLastSeen"] = d.ballSeen;
+     out["jointTime"] = c.time;
+     out["phase"] = c.phase;
+@@ -156,7 +170,8 @@
+     .def("clock", &StudioPlayer::clock)
+     .def("joints", &StudioPlayer::joints)
+     .def("field_pose", [](StudioPlayer&, const Studio::Triple& pose) { Studio::fieldPose.put(pose); })
+-    .def("detections", &StudioPlayer::detections)
++    .def("detections", &StudioPlayer::detections, py::arg("ms"), py::arg("width"), py::arg("height"),
++         py::arg("lens"), py::arg("landmarks"), py::arg("lines"), py::arg("capture_pose") = py::none())
+     .def("audio", &StudioPlayer::audio)
+     .def("referee", &StudioPlayer::referee)
+     .def("output", &StudioPlayer::output, py::arg("previous"), py::arg("with_phase") = false)
+--- a/Make/BoosterStudio/agent/player.py
++++ b/Make/BoosterStudio/agent/player.py
+@@ -20,6 +20,64 @@
+     pass
+ 
+ 
++class ExposurePoses:
++    """Join the red robot's world pose and detections on the camera executor."""
++    def __init__(self, submit):
++        self.submit = submit
++        self.poses = {}
++        self.pending = None
++
++    @staticmethod
++    def key(msg):
++        t = msg.header.stamp
++        return t.sec * 10**9 + t.nanosec
++
++    def pose(self, msg):
++        p, q = msg.pose.position, msg.pose.orientation
++        if (msg.header.frame_id != "world"
++                or not all(map(math.isfinite, (p.x, p.y, q.x, q.y, q.z, q.w)))
++                or not math.isclose(math.hypot(q.x, q.y, q.z, q.w), 1., abs_tol=1e-3)):
++            return
++        yaw = math.atan2(2 * (q.w*q.z + q.x*q.y), 1 - 2 * (q.y*q.y + q.z*q.z))
++        self.poses[self.key(msg)] = (1000 * p.x, 1000 * p.y, yaw)
++        if len(self.poses) > 16:
++            self.poses.pop(next(iter(self.poses)))
++        self.flush()
++
++    def detections(self, msg, received, clock):
++        key = self.key(msg)
++        if self.pending and key <= self.pending[0]:
++            return
++        # Bound latency even if a scene never publishes stamped poses.
++        self.flush(force=True)
++        self.pending = (key, msg, received, clock)
++        self.flush()
++
++    def flush(self, force=False):
++        if self.pending:
++            key, msg, received, clock = self.pending
++            if force or key in self.poses or time.monotonic() - received >= .010:
++                self.pending = None
++                self.submit(msg, received, clock, self.poses.pop(key, None))
++
++
++def landmarks(msg, make_mark):
++    accepted = {"Ball", "Penalty_point", "L_cross", "T_cross", "X_cross",
++                "Teammate", "Opponent", "Person", "Robot", "FallenRobot"}
++    for detection in msg.detections:
++        box = detection.bbox
++        # Multiple classification hypotheses for one box represent one body.
++        result = max((r for r in detection.results if r.hypothesis.class_id in accepted),
++                     key=lambda r: r.hypothesis.score, default=None)
++        if result is None:
++            continue
++        pos = result.pose.pose.position
++        values = (1000 * pos.x, 1000 * pos.y, box.center.position.x, box.center.position.y,
++                  max(1., (box.size_x + box.size_y) * .25))
++        if all(map(math.isfinite, values)):
++            yield make_mark(result.hypothesis.class_id, *values)
++
++
+ class FrameTiming:
+     """Match the exposure timestamp returned by native Cognition to its input."""
+     def __init__(self):
+@@ -209,7 +267,7 @@
+     from rclpy.qos import QoSProfile, ReliabilityPolicy
+     from rosgraph_msgs.msg import Clock
+     from sensor_msgs.msg import CameraInfo
+-    from geometry_msgs.msg import Pose2D, PoseArray
++    from geometry_msgs.msg import Pose2D, PoseArray, PoseStamped
+     from vision_msgs.msg import Detection2DArray
+     from std_msgs.msg import String
+     import studio_bhuman
+@@ -258,6 +316,9 @@
+             self.camera_node.create_subscription(CameraInfo, f"/{name}/rgbd_camera/rgb/camera_info", self.on_info, sensor_qos)
+             self.camera_node.create_subscription(PoseArray, f"/{name}/soccer/sim/vision/field_lines",
+                                                  self.on_lines, sensor_qos)
++            self.exposures = ExposurePoses(self.submit_frame)
++            self.camera_node.create_subscription(PoseStamped, f"/{name}/soccer/sim/vision/robot_pose_stamped",
++                                                 self.exposures.pose, sensor_qos)
+             self.camera_node.create_subscription(Detection2DArray, f"/{name}/soccer/sim/vision/detections",
+                                                  self.on_detections, sensor_qos)
+             self.create_subscription(Pose2D, f"/team1/{name}/soccer/sim/ground_truth/robot_pose",
+@@ -331,7 +392,8 @@
+ 
+         def spin_camera(self):
+             while not self.stop_camera.is_set() and rclpy.ok():
+-                self.camera_executor.spin_once(timeout_sec=.2)
++                self.camera_executor.spin_once(timeout_sec=.010 if self.exposures.pending else .2)
++                self.exposures.flush()
+ 
+         def on_info(self, msg):
+             if msg.width and msg.height and msg.k[0] > 0 and msg.k[4] > 0:
+@@ -353,20 +415,11 @@
+             stamp = msg.header.stamp.sec * 1000 + msg.header.stamp.nanosec // 1000000
+             if stamp <= self.last_detection:
+                 return
+-            received, clock = time.monotonic(), self.clock_ms
+-            marks = []
+-            for detection in msg.detections:
+-                box = detection.bbox
+-                for result in detection.results:
+-                    kind = result.hypothesis.class_id
+-                    if kind not in ("Ball", "Penalty_point", "L_cross", "T_cross", "X_cross"):
+-                        continue
+-                    pos = result.pose.pose.position
+-                    u, v = box.center.position.x, box.center.position.y
+-                    radius = max(1., (box.size_x + box.size_y) * .25)
+-                    values = (1000 * pos.x, 1000 * pos.y, u, v, radius)
+-                    if all(math.isfinite(x) for x in values):
+-                        marks.append(studio_bhuman.Landmark(kind, *values))
++            self.exposures.detections(msg, time.monotonic(), self.clock_ms)
++
++        def submit_frame(self, msg, received, clock, capture_pose):
++            stamp = ExposurePoses.key(msg) // 1000000
++            marks = list(landmarks(msg, studio_bhuman.Landmark))
+             lines = []
+             batch, self.pending_lines = self.pending_lines, None
+             if batch is not None:
+@@ -378,7 +431,7 @@
+                         if all(math.isfinite(x) for x in ends):
+                             lines.append([1000 * x for x in ends])
+             width, height, *lens = self.lens
+-            self.native.detections(stamp, width, height, lens, marks, lines)
++            self.native.detections(stamp, width, height, lens, marks, lines, capture_pose)
+             self.last_detection = stamp
+             self.frame_timing.record(stamp, clock, received, time.monotonic())
+ 

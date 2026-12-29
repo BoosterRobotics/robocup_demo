@@ -1,0 +1,217 @@
+--- a/agent.toml
++++ b/agent.toml
+@@ -1,9 +1,9 @@
+-id = "de.bhuman.studio.blue"
++id = "de.bhuman.studio.red"
+ version = "2.0.0"
+-name = { en = "B-Human Blue", zh = "B-Human 蓝队" }
++name = { en = "B-Human Red", zh = "B-Human 红队" }
+ logo = "/res/b-human.png"
+-description = "Native B-Human perception, cognition and joint control for the blue K1 team"
+-entry = "Make/BoosterStudio/agent/main.py:BlueTeamAgent"
++description = "Native B-Human perception, cognition and joint control for the red K1 team"
++entry = "Make/BoosterStudio/agent/main.py:BHumanTeamAgent"
+ 
+ [requirements]
+ min_api_level = 10700
+--- a/Make/BoosterStudio/agent/player.py
++++ b/Make/BoosterStudio/agent/player.py
+@@ -1,4 +1,4 @@
+-"""Transport raw Studio K1 sensors and B-Human joint commands for one blue jersey."""
++"""Transport raw Studio K1 sensors and B-Human joint commands for one red jersey."""
+ from collections import deque
+ import argparse
+ import fcntl
+@@ -57,7 +57,7 @@
+ 
+ def schedule_player(jersey):
+     """Report actual nice values after the native player threads have started."""
+-    native = f"StudioBlue{jersey}."
++    native = f"StudioRed{jersey}."
+     priorities = []
+     for task in Path("/proc/self/task").iterdir():
+         try:
+@@ -218,8 +218,8 @@
+ 
+     class PlayerNode(Node):
+         def __init__(self):
+-            name = f"robot{args.player + 5}"
+-            super().__init__(f"bhuman_blue_{args.player}")
++            name = f"robot{args.player}"
++            super().__init__(f"bhuman_red_{args.player}")
+             self.native = studio_bhuman.Player(args.player, args.observe)
+             self.name_on_pitch = name
+             self.clock_ms = self.last_sensor = self.last_gc = None
+@@ -490,7 +490,7 @@
+     os.chdir(runtime)
+     sys.path.insert(0, str(runtime))
+     if not args.observe:
+-        lock = open(f"/tmp/bhuman-studio-blue-{args.player}.lock", "a")
++        lock = open(f"/tmp/bhuman-studio-red-{args.player}.lock", "a")
+         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+     try:
+         run(args)
+--- a/Src/Apps/BoosterStudio/Player.cpp
++++ b/Src/Apps/BoosterStudio/Player.cpp
+@@ -29,7 +29,7 @@
+   explicit StudioPlayer(int jersey, bool observe) : number(jersey)
+   {
+     if(jersey < 1 || jersey > 5)
+-      throw std::invalid_argument("Expected blue jersey 1 through 5");
++      throw std::invalid_argument("Expected red jersey 1 through 5");
+     Studio::observe = observe;
+     Time::initialize();
+     Time::setSimulatedTime(true);
+@@ -64,9 +64,12 @@
+   {
+     if(!robot && Studio::sensors.ready() && Studio::camera.ready() && Studio::referee.time)
+     {
+-      Settings settings("SimulatedK1", motionPeriod * .001f, Settings::k1, 2, Settings::blue,
+-                        Settings::yellow, number, "Default", "BoosterStudio", 0);
+-      robot = std::make_unique<Robot>(settings, "StudioBlue" + std::to_string(number));
++      const auto& teams = Studio::referee.packet.teams;
++      const auto& home = teams[teams[0].teamNumber == 1 ? 0 : 1];
++      Settings settings("SimulatedK1", motionPeriod * .001f, Settings::k1, home.teamNumber,
++                        static_cast<Settings::TeamColor>(home.fieldPlayerColor),
++                        static_cast<Settings::TeamColor>(home.goalkeeperColor), number, "Default", "BoosterStudio", 0);
++      robot = std::make_unique<Robot>(settings, "StudioRed" + std::to_string(number));
+       robot->start();
+     }
+     return robot != nullptr;
+--- a/Config/Scenarios/BoosterStudio/threads.cfg
++++ b/Config/Scenarios/BoosterStudio/threads.cfg
+@@ -105,8 +105,7 @@
+       {representation = ReceivedTeamMessages; provider = TeamMessageHandler;},
+       {representation = RobotDimensions; provider = ConfigurationDataProvider;},
+       {representation = RobotHealth; provider = RobotHealthProvider;},
+-      {representation = RobotPose; provider = SelfLocator;},
+-      {representation = SelfLocalizationHypotheses; provider = SelfLocator;},
++      {representation = RobotPose; provider = StudioGroundTruthPoseProvider;},
+       {representation = SentTeamMessage; provider = TeamMessageHandler;},
+       {representation = SetupPoses; provider = SetupPosesProvider;},
+       {representation = SideInformation; provider = SideInformationProvider;},
+--- a/Src/Apps/BoosterStudio/StudioIO.h
++++ b/Src/Apps/BoosterStudio/StudioIO.h
+@@ -91,6 +91,7 @@
+     bool penalized = false;
+     std::array<float, 3> robotPose{}; // Own-team field coordinates: mm, mm, radians.
+   };
++  extern Input<Triple> fieldPose; // own-team x/y in mm and heading in radians
+   extern Input<Sensors> sensors;
+   extern Input<Camera> camera;
+   extern Input<Sound> sound;
+--- a/Src/Apps/BoosterStudio/StudioIO.cpp
++++ b/Src/Apps/BoosterStudio/StudioIO.cpp
+@@ -34,6 +34,7 @@
+
+ namespace Studio
+ {
++  Input<Triple> fieldPose;
+   Input<Sensors> sensors;
+   Input<Camera> camera;
+   Input<Sound> sound;
+@@ -90,6 +91,27 @@
+   }
+ };
+ MAKE_MODULE(StudioPenaltyPoseProvider);
++
++MODULE(StudioGroundTruthPoseProvider,
++{,
++  REQUIRES(FrameInfo),
++  PROVIDES(RobotPose),
++});
++class StudioGroundTruthPoseProvider : public StudioGroundTruthPoseProviderBase
++{
++  void update(RobotPose& pose) override
++  {
++    std::lock_guard lock(Studio::fieldPose.mutex);
++    const auto& sample = *Studio::fieldPose.latest; // start() waits for the first pose
++    const Pose2f current(sample[2], sample[0], sample[1]);
++    if((current.translation - pose.translation).squaredNorm() > 1000.f * 1000.f)
++      pose.timestampLastJump = theFrameInfo.time;
++    pose = current;
++    pose.covariance.diagonal() << 1.f, 1.f, 0.000001f;
++    pose.quality = RobotPose::superb;
++  }
++};
++MAKE_MODULE(StudioGroundTruthPoseProvider);
+
+ MODULE(StudioCameraProvider,
+ {,
+--- a/Src/Apps/BoosterStudio/Player.cpp
++++ b/Src/Apps/BoosterStudio/Player.cpp
+@@ -62,7 +62,7 @@
+   }
+   bool start()
+   {
+-    if(!robot && Studio::sensors.ready() && Studio::camera.ready() && Studio::referee.time)
++    if(!robot && Studio::sensors.ready() && Studio::camera.ready() && Studio::fieldPose.ready() && Studio::referee.time)
+     {
+       const auto& teams = Studio::referee.packet.teams;
+       const auto& home = teams[teams[0].teamNumber == 1 ? 0 : 1];
+@@ -153,6 +153,7 @@
+     .def("start", &StudioPlayer::start)
+     .def("clock", &StudioPlayer::clock)
+     .def("joints", &StudioPlayer::joints)
++    .def("field_pose", [](StudioPlayer&, const Studio::Triple& pose) { Studio::fieldPose.put(pose); })
+     .def("detections", &StudioPlayer::detections)
+     .def("audio", &StudioPlayer::audio)
+     .def("referee", &StudioPlayer::referee)
+--- a/Make/BoosterStudio/agent/player.py
++++ b/Make/BoosterStudio/agent/player.py
+@@ -209,7 +209,7 @@
+     from rclpy.qos import QoSProfile, ReliabilityPolicy
+     from rosgraph_msgs.msg import Clock
+     from sensor_msgs.msg import CameraInfo
+-    from geometry_msgs.msg import PoseArray
++    from geometry_msgs.msg import Pose2D, PoseArray
+     from vision_msgs.msg import Detection2DArray
+     from std_msgs.msg import String
+     import studio_bhuman
+@@ -229,6 +229,7 @@
+             self.upright = False
+             self.mode = None
+             self.lens = None
++            self.has_field_pose = False
+             self.last_detection = -1
+             self.pending_lines = None
+             self.battery = -1.
+@@ -259,6 +260,8 @@
+                                                  self.on_lines, sensor_qos)
+             self.camera_node.create_subscription(Detection2DArray, f"/{name}/soccer/sim/vision/detections",
+                                                  self.on_detections, sensor_qos)
++            self.create_subscription(Pose2D, f"/team1/{name}/soccer/sim/ground_truth/robot_pose",
++                                     self.on_field_pose, sensor_qos)
+             self.status_pub = self.create_publisher(String, f"/{name}/bhuman/decision", 1)
+             if not args.observe:
+                 self.mode_pub = self.create_publisher(RpcReqMsg, f'/LocoApiTopic/{name}Req', 10)
+@@ -328,6 +331,11 @@
+         def on_info(self, msg):
+             if msg.width and msg.height and msg.k[0] > 0 and msg.k[4] > 0:
+                 self.lens = (msg.width, msg.height, msg.k[0], msg.k[4], msg.k[2], msg.k[5])
++
++        def on_field_pose(self, msg):
++            if all(math.isfinite(v) for v in (msg.x, msg.y, msg.theta)):
++                self.native.field_pose((1000 * msg.x, 1000 * msg.y, msg.theta))
++                self.has_field_pose = True
+
+         def on_lines(self, msg):
+             # Studio stamps PoseArray at publication on its wall clock. Consume a
+@@ -385,7 +393,7 @@
+             if not self.running and time.monotonic() >= self.next_report:
+                 received = {"clock": self.clock_ms is not None, "low_state": self.last_sensor is not None,
+                             "referee": self.last_gc is not None, "camera_info": self.lens is not None,
+-                            "detections": self.last_detection >= 0}
++                            "detections": self.last_detection >= 0, "field_pose": self.has_field_pose}
+                 missing = ", ".join(key for key, ok in received.items() if not ok)
+                 self.get_logger().warning(f"Waiting for {missing or 'synchronized sensor sample'}")
+                 self.next_report = time.monotonic() + 10.
+@@ -421,7 +429,7 @@
+                     self.get_logger().info(f"Studio scheduler weights: {schedule_player(args.player)}")
+                 self.last_decision = state['time']
+                 self.completed += 1
+-                state.update(visionSource="studio_detections", player=args.player, observe=args.observe, custom=self.taken,
++                state.update(poseSource="physics_ground_truth", visionSource="studio_detections", player=args.player, observe=args.observe, custom=self.taken,
+                              sentJointTime=self.mode.last_sent if self.mode else 0,
+                              cameraTime=self.last_detection + 100000 if self.last_detection >= 0 else 0)
+                 timing = self.frame_timing.lookup(state['time'] - 100000, time.monotonic())

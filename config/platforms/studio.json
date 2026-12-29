@@ -1,0 +1,8 @@
+{
+  "studio_tactics": true,
+  "coordinate_claims": true,
+  "opening_tolerance": true,
+  "pass_deceleration": 0.95,
+  "opening_deceleration": 0.58,
+  "roll_deceleration": 0.55
+}

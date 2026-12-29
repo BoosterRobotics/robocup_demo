@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>brain</name><version>0.1.0</version>
+  <description>K1 motion messages and pinned reference perception filters. Five-player strategy runs in Python.</description>
+  <maintainer email="maintainers@example.invalid">Soccer Python maintainers</maintainer>
+  <license>Apache-2.0</license>
+  <license>See strategy/LICENSE.bhuman for B-Human-derived strategy code</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>eigen</depend>
+  <build_depend>rosidl_default_generators</build_depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <depend>std_msgs</depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

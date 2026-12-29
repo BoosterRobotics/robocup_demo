@@ -1,0 +1,103 @@
+cmake_minimum_required(VERSION 3.16)
+project(bhuman_motion LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(BHUMAN_MOTION_STANDALONE "Build without ament/ROS" OFF)
+option(BHUMAN_MOTION_BUILD_SIM_BRIDGE "Build the SDK-free simulation core bridge" OFF)
+option(BHUMAN_MOTION_BUILD_RUNNER "Build the SDK/ONNX deployment runner" ON)
+if(NOT BHUMAN_MOTION_STANDALONE)
+  find_package(ament_cmake REQUIRED)
+endif()
+find_package(Eigen3 REQUIRED)
+find_package(yaml-cpp REQUIRED)
+find_package(Threads REQUIRED)
+
+add_library(bhuman_motion_core STATIC src/core.cpp src/config.cpp src/fall_recovery.cpp src/get_up_motion.cpp src/penalty_reentry.cpp)
+set_target_properties(bhuman_motion_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(bhuman_motion_core PUBLIC include)
+target_link_libraries(bhuman_motion_core PUBLIC Eigen3::Eigen yaml-cpp)
+target_compile_options(bhuman_motion_core PRIVATE -Wall -Wextra -Wpedantic)
+
+if(BHUMAN_MOTION_STANDALONE)
+  include(CTest)
+  if(BUILD_TESTING)
+    add_executable(duel_control_test tests/duel_control.cpp)
+    target_link_libraries(duel_control_test PRIVATE bhuman_motion_core)
+    add_test(NAME duel_control COMMAND duel_control_test "${CMAKE_CURRENT_SOURCE_DIR}/config/k1.yaml")
+  endif()
+endif()
+
+if(BHUMAN_MOTION_BUILD_RUNNER)
+  # A Git LFS pointer must never be installed as a model. Fail before linking.
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/models/sha256.json" MODEL_HASHES)
+  foreach(MODEL K1_walk.onnx K1_kick_inner.onnx K1_fast_standup.onnx K1_getup.onnx)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/models/${MODEL}")
+      message(FATAL_ERROR "Missing ${MODEL}. Run scripts/internal/motion/check_bhuman_models.py --from /complete/model/directory")
+    endif()
+    file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/models/${MODEL}" MODEL_HASH)
+    string(REGEX MATCH "\"${MODEL}\"[ \t\r\n]*:[ \t\r\n]*\"([0-9a-f]+)\"" MATCHED_HASH "${MODEL_HASHES}")
+    if(NOT MODEL_HASH STREQUAL CMAKE_MATCH_1)
+      message(FATAL_ERROR "Invalid ${MODEL}: SHA-256 mismatch or unresolved Git LFS pointer")
+    endif()
+  endforeach()
+  set(K1_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/../../build/k1-deps")
+  set(BOOSTER_SDK_ROOT "${K1_DEPS}/booster_robotics_sdk" CACHE PATH "Booster SDK repository")
+  set(ONNXRUNTIME_ROOT "${K1_DEPS}/onnxruntime-linux-aarch64-1.22.0" CACHE PATH "ONNX Runtime 1.22.x distribution (include/ and lib/)")
+  find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h
+    HINTS "${ONNXRUNTIME_ROOT}/include" PATH_SUFFIXES onnxruntime/core/session NO_DEFAULT_PATH)
+  find_library(ONNXRUNTIME_LIBRARY NAMES onnxruntime HINTS "${ONNXRUNTIME_ROOT}/lib" NO_DEFAULT_PATH)
+  if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIBRARY)
+    message(FATAL_ERROR "ONNX Runtime C++ headers/library missing. Run ./scripts/install.sh on K1 or set -DONNXRUNTIME_ROOT.")
+  endif()
+  set(SDK_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
+  if(SDK_ARCH STREQUAL "arm64")
+    set(SDK_ARCH "aarch64")
+  endif()
+  # Re-resolve when the SDK prefix or layout changes in an incremental build.
+  unset(SDK_LIBRARY CACHE)
+  find_file(SDK_LIBRARY NAMES libbooster_robotics_sdk.a
+    PATHS "${BOOSTER_SDK_ROOT}/lib/${SDK_ARCH}"
+          "${BOOSTER_SDK_ROOT}/lib/${CMAKE_LIBRARY_ARCHITECTURE}"
+          "${BOOSTER_SDK_ROOT}/lib" "${BOOSTER_SDK_ROOT}/lib64"
+    NO_DEFAULT_PATH)
+  if(NOT SDK_LIBRARY OR NOT EXISTS "${BOOSTER_SDK_ROOT}/include/booster/robot/b1/b1_loco_client.hpp")
+    message(FATAL_ERROR "Incomplete Booster SDK at ${BOOSTER_SDK_ROOT}. Run ./scripts/install.sh on K1 or set BOOSTER_SDK_ROOT.")
+  endif()
+  # The SDK archive and its public channel templates refer to DDS/CDR symbols.
+  # A static archive does not carry transitive link dependencies: consumers must
+  # link the matching Fast DDS 2.x and Fast CDR installations explicitly.
+  find_package(fastcdr REQUIRED CONFIG)
+  find_package(fastrtps 2 REQUIRED CONFIG)
+  add_library(bhuman_motion_sdk INTERFACE)
+  target_include_directories(bhuman_motion_sdk SYSTEM INTERFACE "${BOOSTER_SDK_ROOT}/include")
+  target_link_libraries(bhuman_motion_sdk INTERFACE
+    "${SDK_LIBRARY}" fastrtps fastcdr Threads::Threads ${CMAKE_DL_LIBS} rt)
+
+  add_library(bhuman_motion_policy STATIC src/onnx_policy.cpp)
+  target_include_directories(bhuman_motion_policy SYSTEM PRIVATE "${ONNXRUNTIME_INCLUDE_DIR}")
+  target_link_libraries(bhuman_motion_policy PUBLIC bhuman_motion_core "${ONNXRUNTIME_LIBRARY}")
+  target_compile_options(bhuman_motion_policy PRIVATE -Wall -Wextra -Wpedantic)
+  add_executable(bhuman_motion_runner src/main.cpp)
+  target_link_libraries(bhuman_motion_runner PRIVATE bhuman_motion_policy bhuman_motion_sdk)
+  target_compile_options(bhuman_motion_runner PRIVATE -Wall -Wextra -Wpedantic)
+  set_target_properties(bhuman_motion_runner PROPERTIES INSTALL_RPATH "$ORIGIN/..")
+  # Install the actual shared object and its SONAME symlinks alongside the package.
+  get_filename_component(ORT_LIBRARY_DIR "${ONNXRUNTIME_LIBRARY}" DIRECTORY)
+  file(GLOB ORT_LIBRARIES "${ORT_LIBRARY_DIR}/libonnxruntime.so*")
+  install(FILES ${ORT_LIBRARIES} DESTINATION lib)
+  install(TARGETS bhuman_motion_runner DESTINATION lib/${PROJECT_NAME})
+endif()
+
+if(BHUMAN_MOTION_BUILD_SIM_BRIDGE)
+  add_library(bhuman_motion_sim SHARED src/sim_bridge.cpp)
+  target_link_libraries(bhuman_motion_sim PRIVATE bhuman_motion_core)
+  target_compile_options(bhuman_motion_sim PRIVATE -Wall -Wextra -Wpedantic)
+  install(TARGETS bhuman_motion_sim LIBRARY DESTINATION lib)
+endif()
+
+install(DIRECTORY config models DESTINATION share/${PROJECT_NAME})
+install(FILES LICENSE.bhuman DESTINATION share/${PROJECT_NAME})
+if(NOT BHUMAN_MOTION_STANDALONE)
+  ament_package()
+endif()

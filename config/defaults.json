@@ -1,0 +1,6 @@
+{
+  "radio_version": 4,
+  "clock_retry": 0.15,
+  "projection": 0.5,
+  "repeat_window": 0.045
+}

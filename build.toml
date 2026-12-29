@@ -1,0 +1,25 @@
+[python]
+pip_repos = [
+    "https://pypi.org/simple",
+    "https://pypi.tuna.tsinghua.edu.cn/simple",
+]
+obfuscation = false
+[python.dependencies]
+common = ["numpy<2.0", "PyYAML>=6.0,<7.0", "rerun-sdk==0.20.1", "pyarrow==17.0.0"]
+sim_x86_64 = ["onnxruntime==1.23.0"]
+sim_aarch64 = ["onnxruntime==1.23.0"]
+# K1 loads TensorRT engines with the JetPack runtime and PyCUDA.
+# PyPI has no aarch64 onnxruntime-gpu wheel suitable for this Agent.
+real_jetson = []
+# agent_bundler treats aarch64 targets without platform dependencies as compatible.
+# Declare the QCOM CPU runtime to avoid labeling Jetson-only artifacts as real_qcom.
+# This build excludes real_qcom from platform.supports, so it skips that dependency.
+real_qcom = ["onnxruntime==1.23.0"]
+
+[ros2]
+package_paths = ["./src/framework/perception"]
+exec_deps = []
+
+[platform]
+# Build for local Studio on x86_64 without cross-compiling for ARM64.
+supports = ["sim_x86_64"]

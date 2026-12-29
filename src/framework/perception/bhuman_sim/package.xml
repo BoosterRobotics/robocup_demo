@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>bhuman_sim</name><version>0.1.0</version>
+  <description>Namespaced simulation transport for the shared B-Human K1 motion core.</description>
+  <maintainer email="maintainers@example.invalid">Soccer Python maintainers</maintainer>
+  <license>B-Human Code Release License</license>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend><exec_depend>booster_msgs</exec_depend>
+  <exec_depend>brain</exec_depend><exec_depend>booster_interface</exec_depend>
+  <exec_depend>python3-numpy</exec_depend><exec_depend>python3-yaml</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

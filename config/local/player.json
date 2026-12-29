@@ -1,0 +1,7 @@
+{
+  "team_id": 70,
+  "player_id": 2,
+  "_field_type_comment": "Pitch length x width: SField 9 x 6 m, MField 14 x 9 m, LField 22 x 14 m.",
+  "field_type": "MField",
+  "game_controller_ip": "192.168.30.131"
+}

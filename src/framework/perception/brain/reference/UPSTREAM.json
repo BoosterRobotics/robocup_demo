@@ -1,0 +1,19 @@
+{
+  "repository": "https://gitee.com/robocup-blue-team/k1_5v5_demo_1.7_qnn",
+  "commit": "1a5191d06010e25c4bdc249bc33c9c2644ce8d68",
+  "files": {
+    "src/ball_state_estimator.cpp": "d1058649251e04af55c3bee4fbc11b36cc7943bb07984366f57df21cab7bf5be",
+    "src/field_pose_ukf.cpp": "2981d212e6b438c773ca1b5b2cb0ef2781005be1fff23e4822cc143963dfd60b",
+    "include/ball_state_estimator.h": "c2d006e98557e8e20e036e93c1ebae40cccc0256bb03023e8dcf9fae746c9344",
+    "include/utils/field_pose_ukf.h": "14562948153d2b562bdb3091da30f91081d6982571c922830b3738dda70a5fe4",
+    "include/utils/depth_obstacle_grid.h": "03426a2deb92710a0f1cb53e09692f9046317a47b677f741b1e8ca91b62e0610",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "LICENSE.bhuman": "e67449eaaed833d3c0cb260a9069be3167a34619c5989a8d2c06df9f48d25aa3",
+    "config/vision.yaml": "606d8d3b1e54f6636d47a8eeb9faceae141eed782d2212dbc45a1cd7159afdad",
+    "config/field.yaml": "1d65e27b1491712392d43b8b8040224d5561125f9419b505081143a88183cf73",
+    "include/robocup_common/time.hpp": "ce5be2e1cba97c0b9f56ad79a1307038888a9dd36fad69add5bedc6b86e41aad",
+    "include/robocup_common/frame2d.hpp": "5f4a49a674e0cd1e97c64f91c932e855c8ce7a7f6be73ed6a40dbed8b7efe685",
+    "include/robocup_common/ball_speed.hpp": "9351a870b52b88758b90fd6d423551534fee420559a8698fd999585cb9d4f6b1",
+    "include/robocup_common/ball_rolling.hpp": "edf6e41962684900faf37a6e608a5ade6cfda54d4584e05b5498296a929c49ae"
+  }
+}

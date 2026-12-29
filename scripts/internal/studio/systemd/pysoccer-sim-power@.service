@@ -1,0 +1,11 @@
+[Unit]
+Description=Hold performance while the Booster Studio container %i runs
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/pysoccer/watch_sim_power.py %i
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

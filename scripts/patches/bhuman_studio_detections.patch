@@ -1,0 +1,412 @@
+--- a/Config/Scenarios/BoosterStudio/threads.cfg
++++ b/Config/Scenarios/BoosterStudio/threads.cfg
+@@ -1,5 +1,9 @@
+ defaultRepresentations = [
+-  BallSpots,
++  CameraCalibrationStatus,
++  CenterCircleWithLine,
++  CirclePercept,
++  FieldBoundary,
++  RobotPercept,
+   EmergencyButtonState,
+   GroundTruthRobotPose,
+ ];
+@@ -17,43 +21,21 @@
+       {representation = RobotModel; provider = MotionProvider;},
+       {representation = TorsoMatrix; provider = MotionProvider;},
+ 
+-      {representation = BallPercept; provider = RobotBallPerceptor;},
++      {representation = BallPercept; provider = StudioCameraProvider;},
+       {representation = BallSpecification; provider = ConfigurationDataProvider;},
+       {representation = BodyContour; provider = BodyContourProvider;},
+-      {representation = CameraCalibration; provider = AutomaticCameraCalibrator;},
+-      {representation = CameraCalibrationStatus; provider = AutomaticCameraCalibrator;},
+-      {representation = CameraImage; provider = StudioCameraProvider;},
++      {representation = CameraCalibration; provider = ConfigurationDataProvider;},
+       {representation = CameraInfo; provider = StudioCameraProvider;},
+       {representation = CameraIntrinsics; provider = StudioCameraProvider;},
+       {representation = CameraMatrix; provider = CameraMatrixProvider;},
+-      {representation = CameraResolutionRequest; provider = AutomaticCameraCalibrator;},
+-      {representation = CenterCircleWithLine; provider = CenterCircleWithLinePerceptor;},
+-      {representation = CirclePercept; provider = LinePerceptor;},
+-      {representation = ColorScanLineRegionsHorizontal; provider = ScanLineRegionizer;},
+-      {representation = ColorScanLineRegionsVerticalClipped; provider = ScanLineRegionizer;},
+-      {representation = CustomCalibrationLines; provider = CustomCalibrationLinesProvider;},
+-      {representation = ECImage; provider = ECImageProvider;},
+-      {representation = FieldBoundary; provider = FieldBoundaryProvider;},
+       {representation = FieldDimensions; provider = ConfigurationDataProvider;},
+-      {representation = FieldLineIntersections; provider = FieldLinesProvider;},
+-      {representation = FieldLines; provider = FieldLinesProvider;},
++      {representation = FieldLineIntersections; provider = StudioCameraProvider;},
++      {representation = FieldLines; provider = StudioCameraProvider;},
+       {representation = FrameInfo; provider = StudioCameraProvider;},
+-      {representation = IntersectionCandidates; provider = IntersectionsCandidatesProvider;},
+-      {representation = IntersectionsPercept; provider = IntersectionsClassifier;},
+-      {representation = JerseyClassifier; provider = JerseyClassifierProvider;},
+-      {representation = JPEGImage; provider = ParallelJPEGImageProvider;},
+-      {representation = JPEGImageRequest; provider = ParallelJPEGImageProvider;},
+-      {representation = LinesPercept; provider = LinePerceptor;},
+       {representation = MassCalibration; provider = ConfigurationDataProvider;},
+-      {representation = MeasurementCovariance; provider = MeasurementCovarianceProvider;},
+-      {representation = RobotPercept; provider = RobotBallPerceptor;},
+-      {representation = PenaltyMarkPercept; provider = BallAndPenaltyMarkPerceptor;},
+-      {representation = PenaltyMarkRegions; provider = PenaltyMarkRegionsProvider;},
+-      {representation = RelativeFieldColors; provider = RelativeFieldColorsProvider;},
+-      {representation = RelativeFieldColorsParameters; provider = ConfigurationDataProvider;},
++      {representation = PenaltyMarkPercept; provider = StudioCameraProvider;},
+       {representation = RobotCameraMatrix; provider = RobotCameraMatrixProvider;},
+       {representation = RobotDimensions; provider = ConfigurationDataProvider;},
+-      {representation = ScanGrid; provider = ScanGridProvider;},
+     ];
+   }, {
+     name = Cognition;
+--- /dev/null
++++ b/Config/Scenarios/BoosterStudio/perceptRegistrationProvider.cfg
+@@ -0,0 +1,11 @@
++goalFrameIsPerceivedAsLines = true;
++registerLinesOnCenterCircle = false;
++maxPenaltyMarkDeviation = 750.0;
++maxIntersectionDeviation = 500.0;
++minimumLineLength = 400.0;
++lineAssociationCorridor = 400.0;
++lineMaxAngularDeviation = 15deg;
++globalPoseAssociationMaxDistanceDeviation = 2500.0;
++globalPoseAssociationMaxAngularDeviation = 40deg;
++useIntersectionDirections = false;
++discardLinesOnCornerArcs = true;
+--- a/Src/Apps/BoosterStudio/StudioIO.h
++++ b/Src/Apps/BoosterStudio/StudioIO.h
+@@ -53,12 +53,18 @@
+     Triple rpy, gyro, acc;
+     float battery;
+   };
++  struct Landmark
++  {
++    std::string kind;
++    float x, y, u, v, radiusPx; // robot-relative mm and image pixels
++  };
+   struct Camera
+   {
+     unsigned time;
+     int width, height;
+     float fx, fy, cx, cy;
+-    std::string pixels; // packed YUYV, two pixels per four bytes
++    std::vector<Landmark> landmarks;
++    std::vector<std::array<float, 4>> lines; // two robot-relative endpoints in mm
+   };
+   struct Sound
+   {
+--- a/Src/Apps/BoosterStudio/StudioIO.cpp
++++ b/Src/Apps/BoosterStudio/StudioIO.cpp
+@@ -4,13 +4,17 @@
+ #include "Streaming/InStreams.h"
+ #include "Representations/BehaviorControl/SkillRequest.h"
+ #include "Representations/Communication/GameControllerData.h"
++#include "Representations/Configuration/BallSpecification.h"
+ #include "Representations/Configuration/CameraIntrinsics.h"
+ #include "Representations/Configuration/JointCalibration.h"
+ #include "Representations/Configuration/MotorParameters.h"
+ #include "Representations/Configuration/SetupPoses.h"
+ #include "Representations/Configuration/StaticInitialPose.h"
+ #include "Representations/Infrastructure/AudioData.h"
+-#include "Representations/Infrastructure/CameraImage.h"
++#include "Representations/Perception/BallPercepts/BallPercept.h"
++#include "Representations/Perception/FieldPercepts/FieldLines.h"
++#include "Representations/Perception/FieldPercepts/FieldLineIntersections.h"
++#include "Representations/Perception/FieldPercepts/PenaltyMarkPercept.h"
+ #include "Representations/Infrastructure/CameraInfo.h"
+ #include "Representations/Infrastructure/FrameInfo.h"
+ #include "Representations/Infrastructure/GameState.h"
+@@ -90,18 +94,78 @@
+ MODULE(StudioCameraProvider,
+ {,
+   PROVIDES(FrameInfo),
+-  PROVIDES(CameraImage),
++  REQUIRES(BallSpecification),
++  PROVIDES(BallPercept),
++  PROVIDES(FieldLines),
++  PROVIDES(FieldLineIntersections),
++  PROVIDES(PenaltyMarkPercept),
+   PROVIDES(CameraInfo),
+   PROVIDES(CameraIntrinsics),
+ });
+ class StudioCameraProvider : public StudioCameraProviderBase
+ {
+   void update(FrameInfo& f) override { f.time = image->time; }
+-  void update(CameraImage& dest) override
+-  {
+-    dest.setResolution(image->width / 2, image->height);
+-    std::memcpy(dest[0], image->pixels.data(), image->pixels.size());
+-    dest.timestamp = image->time;
++  // A small nonzero measurement covariance keeps the native filters well-conditioned.
++  static Matrix2f covariance() { return Matrix2f::Identity() * 100.f; }
++  void update(BallPercept& ball) override
++  {
++    ball.status = BallPercept::notSeen;
++    for(const auto& mark : image->landmarks)
++      if(mark.kind == "Ball")
++      {
++        ball = BallPercept({mark.u, mark.v}, mark.radiusPx, {mark.x, mark.y},
++                           theBallSpecification.radius, covariance());
++        break;
++      }
++  }
++  void update(PenaltyMarkPercept& mark) override
++  {
++    mark.wasSeen = false;
++    for(const auto& p : image->landmarks)
++      if(p.kind == "Penalty_point" && (!mark.wasSeen || Vector2f(p.x, p.y).squaredNorm() < mark.positionOnField.squaredNorm()))
++      {
++        mark.positionOnField = {p.x, p.y};
++        mark.positionInImage = {static_cast<int>(p.u), static_cast<int>(p.v)};
++        mark.covarianceOnField = covariance();
++        mark.wasSeen = true;
++      }
++  }
++  void update(FieldLineIntersections& percept) override
++  {
++    using Intersection = FieldLineIntersections::Intersection;
++    percept.intersections.clear();
++    for(const auto& mark : image->landmarks)
++    {
++      Intersection intersection;
++      if(mark.kind == "X_cross") intersection.type = Intersection::X;
++      else if(mark.kind == "T_cross") intersection.type = Intersection::T;
++      else if(mark.kind == "L_cross") intersection.type = Intersection::L;
++      else continue;
++      intersection.pos = {mark.x, mark.y};
++      intersection.cov = covariance();
++      // Studio labels the crossing type and position only. Use direction-free registration.
++      intersection.dir1.setZero();
++      intersection.dir2.setZero();
++      percept.intersections.push_back(intersection);
++    }
++  }
++  void update(FieldLines& percept) override
++  {
++    percept.lines.clear();
++    for(const auto& ends : image->lines)
++    {
++      FieldLines::Line line;
++      line.first = {ends[0], ends[1]};
++      line.last = {ends[2], ends[3]};
++      Vector2f direction = line.last - line.first;
++      line.length = direction.norm();
++      if(line.length < 1.f) continue;
++      line.alpha = direction.rotateLeft().angle();
++      line.cov = covariance();
++      percept.lines.push_back(line);
++    }
++    std::sort(percept.lines.begin(), percept.lines.end(),
++              [](const auto& a, const auto& b) { return a.length > b.length; });
+   }
+   void update(CameraInfo& c) override
+   {
+--- a/Src/Apps/BoosterStudio/Player.cpp
++++ b/Src/Apps/BoosterStudio/Player.cpp
+@@ -76,13 +76,13 @@
+   {
+     sample = Studio::Sensors{ms + 100000u, ms + 100000u, q, dq, torque, rpy, gyro, acc, battery};
+   }
+-  void image(unsigned ms, int width, int height, std::array<float, 4> lens, const py::bytes& yuyv)
++  void detections(unsigned ms, int width, int height, std::array<float, 4> lens,
++                  std::vector<Studio::Landmark> landmarks, std::vector<std::array<float, 4>> lines)
+   {
+-    std::string pixels = yuyv;
+-    if((width != 640 && width != 544) || height <= 0 || height > width ||
+-       pixels.size() != static_cast<size_t>(width * height * 2) || lens[0] <= 0 || lens[1] <= 0)
+-      throw std::invalid_argument("Invalid K1 camera format or intrinsics");
+-    Studio::camera.put({ms + 100000u, width, height, lens[0], lens[1], lens[2], lens[3], std::move(pixels)});
++    if(width <= 0 || height <= 0 || lens[0] <= 0 || lens[1] <= 0)
++      throw std::invalid_argument("Invalid detection camera intrinsics");
++    Studio::camera.put({ms + 100000u, width, height, lens[0], lens[1], lens[2], lens[3],
++                        std::move(landmarks), std::move(lines)});
+   }
+   void audio(unsigned ms, const py::bytes& pcm)
+   {
+@@ -143,12 +143,14 @@
+   threads.SetGlobalIntraOpNumThreads(1).SetGlobalInterOpNumThreads(1).SetGlobalSpinControl(0);
+   static Ort::Env environment(threads, ORT_LOGGING_LEVEL_WARNING, "StudioK1");
+   FunctionList::execute();
++  py::class_<Studio::Landmark>(m, "Landmark")
++    .def(py::init<std::string, float, float, float, float, float>());
+   py::class_<StudioPlayer>(m, "Player")
+     .def(py::init<int, bool>(), py::arg("jersey"), py::arg("observe") = false)
+     .def("start", &StudioPlayer::start)
+     .def("clock", &StudioPlayer::clock)
+     .def("joints", &StudioPlayer::joints)
+-    .def("image", &StudioPlayer::image)
++    .def("detections", &StudioPlayer::detections)
+     .def("audio", &StudioPlayer::audio)
+     .def("referee", &StudioPlayer::referee)
+     .def("output", &StudioPlayer::output, py::arg("previous"), py::arg("with_phase") = false)
+--- a/Make/BoosterStudio/agent/player.py
++++ b/Make/BoosterStudio/agent/player.py
+@@ -35,7 +35,7 @@
+             for camera_stamp, clock, received, submitted in reversed(self.frames):
+                 if camera_stamp == stamp:
+                     return dict(receiveAgeSimMs=clock - stamp,
+-                                decodeSubmitWallMs=round((submitted - received) * 1000, 2),
++                                perceptSubmitWallMs=round((submitted - received) * 1000, 2),
+                                 nativeToStatusWallMs=round((now - submitted) * 1000, 2))
+         return None
+ 
+@@ -192,8 +192,6 @@
+     # ROS and native threads inherit the same nice value as soccer-python.
+     if not args.observe and os.getpriority(os.PRIO_PROCESS, 0) != 0:
+         os.setpriority(os.PRIO_PROCESS, 0, 0)
+-    import cv2
+-    import numpy as np
+     import rclpy
+     from booster_interface.msg import BatteryState, LowCmd, LowState, MotorCmd
+     from booster_msgs.msg import RpcReqMsg, RpcRespMsg
+@@ -210,11 +208,12 @@
+     from rclpy.node import Node
+     from rclpy.qos import QoSProfile, ReliabilityPolicy
+     from rosgraph_msgs.msg import Clock
+-    from sensor_msgs.msg import CameraInfo, CompressedImage
++    from sensor_msgs.msg import CameraInfo
++    from geometry_msgs.msg import PoseArray
++    from vision_msgs.msg import Detection2DArray
+     from std_msgs.msg import String
+     import studio_bhuman
+ 
+-    cv2.setNumThreads(1)
+     sensor_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+ 
+     class PlayerNode(Node):
+@@ -230,7 +229,8 @@
+             self.upright = False
+             self.mode = None
+             self.lens = None
+-            self.last_image = self.last_queued_image = -1
++            self.last_detection = -1
++            self.pending_lines = None
+             self.battery = -1.
+             self.last_decision = self.last_output = self.completed = 0
+             self.last_action = None
+@@ -255,7 +255,10 @@
+             self.frame_timing = FrameTiming()
+             self.camera_node = Node(f"bhuman_camera_inputs_{args.player}", start_parameter_services=False)
+             self.camera_node.create_subscription(CameraInfo, f"/{name}/rgbd_camera/rgb/camera_info", self.on_info, sensor_qos)
+-            self.camera_node.create_subscription(CompressedImage, f"/{name}/rgbd_camera/rgb/image_compressed", self.on_image, sensor_qos)
++            self.camera_node.create_subscription(PoseArray, f"/{name}/soccer/sim/vision/field_lines",
++                                                 self.on_lines, sensor_qos)
++            self.camera_node.create_subscription(Detection2DArray, f"/{name}/soccer/sim/vision/detections",
++                                                 self.on_detections, sensor_qos)
+             self.status_pub = self.create_publisher(String, f"/{name}/bhuman/decision", 1)
+             if not args.observe:
+                 self.mode_pub = self.create_publisher(RpcReqMsg, f'/LocoApiTopic/{name}Req', 10)
+@@ -267,8 +270,7 @@
+             # The native player produces a new command every 10 ms of simulation.
+             # Poll faster to avoid skipping a target when the two clocks drift.
+             self.timer = self.create_timer(.005, self.tick, clock=NodeClock(clock_type=ClockType.STEADY_TIME))
+-            # One decoder consumes the depth-one DDS reader directly. A late image
+-            # cannot occupy the executor that samples the clock and sends joints.
++            # Keep the perception callbacks independent of the joint command loop.
+             self.camera_executor = SingleThreadedExecutor()
+             self.camera_executor.add_node(self.camera_node)
+             self.stop_camera = threading.Event()
+@@ -327,36 +329,45 @@
+             if msg.width and msg.height and msg.k[0] > 0 and msg.k[4] > 0:
+                 self.lens = (msg.width, msg.height, msg.k[0], msg.k[4], msg.k[2], msg.k[5])
+ 
+-        def on_image(self, msg):
++        def on_lines(self, msg):
++            # Studio stamps PoseArray at publication on its wall clock. Consume a
++            # recent line batch once; never treat that timestamp as simulation time.
++            self.pending_lines = msg
++
++        def on_detections(self, msg):
+             if self.lens is None or self.clock_ms is None:
+                 return
+             stamp = msg.header.stamp.sec * 1000 + msg.header.stamp.nanosec // 1000000
+-            if stamp <= self.last_queued_image:
+-                return
+-            self.last_queued_image = stamp
++            if stamp <= self.last_detection:
++                return
+             received, clock = time.monotonic(), self.clock_ms
+-            try:
+-                if self.deliver_image(stamp, self.lens, msg.data):
+-                    self.frame_timing.record(stamp, clock, received, time.monotonic())
+-            except Exception as error:
+-                self.get_logger().error(f"Studio camera decode failed: {error}", throttle_duration_sec=5.)
+-
+-        def deliver_image(self, stamp, lens, data):
+-            frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+-            width, height, fx, fy, cx, cy = lens
+-            if frame is None or frame.shape[:2] != (height, width):
+-                return
+-            # The K1 release includes a native 544-wide detector. Preserve the
+-            # Studio camera's field of view and its acquisition timestamp.
+-            network_width = 544
+-            scale = network_width / width
+-            h = round(height * scale)
+-            bgr = cv2.resize(frame, (network_width, h), interpolation=cv2.INTER_LINEAR)
+-            pixels = cv2.cvtColor(bgr, cv2.COLOR_BGR2YUV_YUY2)
+-            self.native.image(stamp, network_width, h,
+-                              [fx * scale, fy * h / height, cx * scale, cy * h / height], pixels.tobytes())
+-            self.last_image = stamp
+-            return True
++            marks = []
++            for detection in msg.detections:
++                box = detection.bbox
++                for result in detection.results:
++                    kind = result.hypothesis.class_id
++                    if kind not in ("Ball", "Penalty_point", "L_cross", "T_cross", "X_cross"):
++                        continue
++                    pos = result.pose.pose.position
++                    u, v = box.center.position.x, box.center.position.y
++                    radius = max(1., (box.size_x + box.size_y) * .25)
++                    values = (1000 * pos.x, 1000 * pos.y, u, v, radius)
++                    if all(math.isfinite(x) for x in values):
++                        marks.append(studio_bhuman.Landmark(kind, *values))
++            lines = []
++            batch, self.pending_lines = self.pending_lines, None
++            if batch is not None:
++                header = batch.header.stamp
++                age_ns = time.time_ns() - (header.sec * 10**9 + header.nanosec)
++                if 0 <= age_ns <= 100_000_000:
++                    for start, end in zip(batch.poses[::2], batch.poses[1::2]):
++                        ends = (start.position.x, start.position.y, end.position.x, end.position.y)
++                        if all(math.isfinite(x) for x in ends):
++                            lines.append([1000 * x for x in ends])
++            width, height, *lens = self.lens
++            self.native.detections(stamp, width, height, lens, marks, lines)
++            self.last_detection = stamp
++            self.frame_timing.record(stamp, clock, received, time.monotonic())
+ 
+         def fresh_upright(self):
+             return (self.upright and self.last_sensor is not None and self.clock_ms is not None
+@@ -374,7 +385,7 @@
+             if not self.running and time.monotonic() >= self.next_report:
+                 received = {"clock": self.clock_ms is not None, "low_state": self.last_sensor is not None,
+                             "referee": self.last_gc is not None, "camera_info": self.lens is not None,
+-                            "image": self.last_image >= 0}
++                            "detections": self.last_detection >= 0}
+                 missing = ", ".join(key for key, ok in received.items() if not ok)
+                 self.get_logger().warning(f"Waiting for {missing or 'synchronized sensor sample'}")
+                 self.next_report = time.monotonic() + 10.
+@@ -410,9 +421,9 @@
+                     self.get_logger().info(f"Studio scheduler weights: {schedule_player(args.player)}")
+                 self.last_decision = state['time']
+                 self.completed += 1
+-                state.update(player=args.player, observe=args.observe, custom=self.taken,
++                state.update(visionSource="studio_detections", player=args.player, observe=args.observe, custom=self.taken,
+                              sentJointTime=self.mode.last_sent if self.mode else 0,
+-                             cameraTime=self.last_image + 100000 if self.last_image >= 0 else 0)
++                             cameraTime=self.last_detection + 100000 if self.last_detection >= 0 else 0)
+                 timing = self.frame_timing.lookup(state['time'] - 100000, time.monotonic())
+                 if timing is not None:
+                     state['frameTiming'] = timing
+@@ -454,6 +465,9 @@
+     node = PlayerNode()
+     executor = SingleThreadedExecutor()
+     executor.add_node(node)
++    if "SOCCER_ROBOT_NAMES" in os.environ:
++        from team_roster import team_players, player_ready
++        player_ready(team_players()[args.player - 1])
+     try:
+         while not stopping and rclpy.ok() and (not args.frames or node.completed < args.frames):
+             executor.spin_once(timeout_sec=.2)

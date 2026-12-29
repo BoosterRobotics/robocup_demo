@@ -1,0 +1,14 @@
+# Empty goal: trigger field entry localization.
+---
+# Result
+bool success
+float64 x
+float64 y
+float64 theta
+string message
+float64 residual
+---
+# Feedback
+int32 attempt
+int32 marker_count
+string status

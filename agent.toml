@@ -1,0 +1,41 @@
+id = "com.boosterobotics.pysoccer"
+version = "0.1.0"
+name = { en = "PySoccer", zh = "PySoccer" }
+logo = "/res/logo.png"
+description = "SoccerAgent"
+gait = "default"
+entry = "src/main.py:SoccerAgent"
+debuggable = true
+
+[ros2_launches]
+sim_x86_64 = "src/framework/perception/launch/agent_sim.launch.py"
+sim_aarch64 = "src/framework/perception/launch/agent_sim.launch.py"
+real_jetson = "src/framework/perception/launch/agent_real.launch.py"
+real_qcom = "src/framework/perception/launch/agent_qcom.launch.py"
+
+[requirements]
+min_api_level = 10700
+models = ["Booster T1", "Booster K1"]
+
+[component_shortcuts]
+version = "1.0"
+
+[[component_shortcuts.shortcut_list]]
+id = "locate"
+shortcut = ["LT", "A"]
+locale_name = { en = "Locate", zh = "定位" }
+
+[[component_shortcuts.shortcut_list]]
+id = "ready"
+shortcut = ["LT", "B"]
+locale_name = { en = "Ready", zh = "准备" }
+
+[[component_shortcuts.shortcut_list]]
+id = "play"
+shortcut = ["LT", "X"]
+locale_name = { en = "Play", zh = "开始" }
+
+[[component_shortcuts.shortcut_list]]
+id = "stop"
+shortcut = ["LT", "Y"]
+locale_name = { en = "Stop", zh = "停止" }

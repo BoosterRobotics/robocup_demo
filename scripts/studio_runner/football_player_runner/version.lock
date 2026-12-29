@@ -1,0 +1,8 @@
+version = "1.0.0"
+
+directories = []
+
+[[files]]
+path = "launcher.py"
+md5 = "e254fbed62545d950e22e63b16a7c8e9"
+permission = 509

@@ -1,0 +1,53 @@
+version = "1.0.0"
+
+directories = []
+
+[[files]]
+path = "__init__.py"
+md5 = "99fdc0a13b6ade60128a9beabe4be49a"
+permission = 509
+
+[[files]]
+path = "agent_framework.py"
+md5 = "25dccb0598b89d6fa203fa00d68efd32"
+permission = 509
+
+[[files]]
+path = "football_launcher.py"
+md5 = "fc3520f93269e0cfb2e568272051f6fe"
+permission = 509
+
+[[files]]
+path = "football_profiles.py"
+md5 = "a6b3d60a1aec22c741e25822491e6057"
+permission = 509
+
+[[files]]
+path = "football_runtime.py"
+md5 = "faf7330306b223dcf4fcf14450fc146e"
+permission = 509
+
+[[files]]
+path = "install_agent_package.py"
+md5 = "28e66bf1039679949370b6ea1a440c25"
+permission = 509
+
+[[files]]
+path = "loco_compat.py"
+md5 = "3ead871108f18a00de5d4ca6b149d84d"
+permission = 509
+
+[[files]]
+path = "ros_env.py"
+md5 = "0632762447f322c575e77918ea433fa3"
+permission = 509
+
+[[files]]
+path = "sandbox.py"
+md5 = "d83ce4dd7241154da5b8f5343df18425"
+permission = 509
+
+[[files]]
+path = "supervisor.py"
+md5 = "e41393e0523125eef07293d397f3de70"
+permission = 509

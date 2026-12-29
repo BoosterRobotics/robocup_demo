@@ -1,0 +1,76 @@
+--- a/ros/clock_shm_publisher.py
++++ b/ros/clock_shm_publisher.py
+@@ -256,6 +256,35 @@
+         self._layout = ""
+ 
+ 
++class MatchClockSampler:
++    """Publish one real clock sample per K1 motion cycle in the local 5v5 scene."""
++
++    def __init__(self):
++        self.published = None
++        self.latest = None
++        self.last_change = 0.
++
++    def sample(self, snapshot, now):
++        if snapshot is None:
++            return []
++        key = (snapshot.boot_id, snapshot.sim_time_ns)
++        if self.latest != key:
++            self.latest = key
++            self.last_change = now
++        if self.published and key == (self.published.boot_id, self.published.sim_time_ns):
++            return []
++        previous = self.published
++        # Physics time is rounded from a float. Round to microseconds before
++        # assigning 10 ms bins so an edge cannot jitter between adjacent bins.
++        if (previous is None or previous.boot_id != snapshot.boot_id
++                or snapshot.sim_time_ns < previous.sim_time_ns
++                or (snapshot.sim_time_ns + 500) // 10_000_000 != (previous.sim_time_ns + 500) // 10_000_000
++                or now - self.last_change >= .025):
++            self.published = snapshot
++            return [snapshot]
++        return []
++
++
+ def run(clock_path: Path, poll_interval: float, open_timeout: float) -> None:
+     import rclpy
+     from builtin_interfaces.msg import Time as BuiltinTime
+@@ -278,10 +307,14 @@
+     rclpy.init(args=None, signal_handler_options=SignalHandlerOptions.NO)
+     node = Node("booster_rust_clock_publisher")
+     publisher = node.create_publisher(Clock, "/clock", 10)
++    sampler = MatchClockSampler() if os.environ.get("SCENE_KEY") in (
++        "soccer_python_5v5_K1", "soccer_python_5v5_K1_2", "soccer_python_5v5_K1_msaa0",
++    ) else None
+     last_dropped_records = 0
+     try:
+         while running and rclpy.ok():
+-            for snapshot in reader.read_pending():
++            snapshots = sampler.sample(reader.read(), time.monotonic()) if sampler else reader.read_pending()
++            for snapshot in snapshots:
+                 seconds, nanoseconds = divmod(snapshot.sim_time_ns, 1_000_000_000)
+                 message = Clock()
+                 message.clock = BuiltinTime(sec=int(seconds), nanosec=int(nanoseconds))
+--- a/app_in_container.py
++++ b/app_in_container.py
+@@ -662,6 +662,19 @@
+     result_dir = Path(os.environ.get("MATCH_RESULT_DIR", "/match/results"))
+     result_path = result_dir / "result.json"
+     status_path = result_dir / "status.json"
++
++    # Improve scheduling of the 2 ms physics loop under ten-player CPU load.
++    # Set the main thread's nice level after the worker pool has started.
++    if _physics_process is not None and os.environ.get("SCENE_KEY") in (
++        "soccer_python_5v5_K1", "soccer_python_5v5_K1_2", "soccer_python_5v5_K1_msaa0",
++    ):
++        pid = _physics_process.pid
++        if pid is not None:
++            try:
++                if os.getpriority(os.PRIO_PROCESS, pid) > -8:
++                    os.setpriority(os.PRIO_PROCESS, pid, -8)
++            except OSError as error:
++                print(f"[ContainerApp] Physics scheduling unchanged: {error}", flush=True)
+ 
+     while True:
+         restart = _take_restart_request(restart_request_path)

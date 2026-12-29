@@ -1,0 +1,90 @@
+# B-Human 2026 Config/Robots/Default/K1, SDK SERIAL joint order.
+robot: K1
+network_interface: "" # empty: SDK default; override with --interface if necessary
+domain_id: 0 # launch uses ROS_DOMAIN_ID when set
+whistle:
+  enabled: true           # Listen in a separate process during regular SET in K1 source-mode 5v5.
+  start_on_whistle: true  # When false, log only and wait for PLAYING from the GameController.
+  device: "default"       # ALSA device
+  duerwen: true           # Six-channel K1 array; disable for mono PCM microphones.
+robot_color_classifier:
+  enabled: true  # Match jersey colors against the GameController team colors.
+rerunLog:
+  enable_tcp: false
+  server_ip: ""  # Set the viewer address (host:port) before enabling TCP.
+  enable_file: true
+  log_dir: "/home/booster/Workspace/rrlog"
+  max_log_file_mins: 3.0  # Separate directory per match; set to zero to disable splitting.
+  visual_hz: 5.0          # Field map; zero disables each stream below. State transitions are recorded separately.
+  timeseries_hz: 5.0      # Ball, motion and latency plots
+  debug_hz: 2.0           # Observations and ball pursuit
+  image_hz: 2.0           # K1 JPEG and detections from the same exposure
+remote:
+  soccer_python_shortcuts: true # LT+A locate, LT+B ready, LT+X play, LT+Y manual/stop
+  topic: rt/remote_controller_state # verified on this K1; some BHuman firmware uses rt/remote_controller_stat2
+  deadzone: 0.1
+  forward: 2.0 # m/s; full left stick forward
+  backward: 2.0 # m/s; full left stick backward
+  lateral: 1.5 # m/s; full left stick left/right
+  yaw: 1.8 # rad/s; full right stick left/right
+speed:
+  forward: 2.0
+  backward: 2.0
+  lateral: 1.5
+  yaw: 1.8
+  acceleration: 1.0
+  sim_forward_acceleration_scale: 1.6 # clear forward travel in Studio
+  yaw_acceleration: 3.0
+timing:
+  prepare_seconds: 1.0
+  stand_delay: 1.0
+  command_timeout: 0.3
+  heartbeat_timeout: 0.5
+  ball_timeout: 0.3
+  ball_seen_timeout: 1.0
+  ball_friction: -0.30 # must match vision.yaml ball_tracking.friction
+  arm_clearance: true # Only while upright and walking or approaching; motion takes over at contact.
+  arm_contact_response: false # Record joint residuals before enabling lateral corrections after calibration.
+  keeper_arms: false # Enable only after validating joint clearance on a K1.
+  sensor_timeout: 0.15 # seconds; also the logging threshold
+  sensor_timeout_damping: false # temporary diagnosis: hold last command and log instead of damping
+  control_deadline_damping: false # log control-loop gaps >50 ms without requesting damping
+  mode_timeout: 2.0 # seconds since last successful GetMode; tolerates one 1 s RPC timeout
+arm_angle: 0.45 # rad; reject takeover if tilted
+fall_angle: 0.8 # rad; stop walking and damp the joints before recovery
+recovery:
+  enabled: true # brain authorizes each recovery; B-Human K1 policies run in Custom
+  fall_wait: 2.0 # BHuman K1 waitAfterFalling, seconds
+  stable_time: 0.5 # BHuman transitionDelay; continuous fresh/still feedback
+  gyro_limit: 0.261799388 # 15 deg/s on every axis
+  upright_angle: 0.34906585 # 20 degrees, roll and pitch
+  min_height: 0.43 # metres, K1 torso height; also rejects upright but crouched poses
+  wait_timeout: 30.0 # wait for authorization and fresh, still feedback
+  getup_timeout: 8.0 # upper bound per B-Human attempt
+  external_game_timeout: 4.0 # freshness for external mode recovery; independent of penalty reentry
+  heartbeat_grace: 3.0 # bounded pause while waiting or holding local joint damping
+  authorization_stable: 0.5 # same session/lease must continuously renew permission before resuming
+kick_enter_distance: 1.2 # 1.5 m minus 0.3 m hysteresis
+penalty_reentry:
+  enabled: true # penalized back Stand -> stable Walk: automatic Custom, localization, then strategy waits for release
+  stable_time: 0.5
+  game_timeout: 1.0 # seconds since the last valid GameController packet
+kick_exit_distance: 1.8
+ball_approach: # BHuman WalkToBallAndKickEngine; metres and seconds
+  prediction: true
+  time_min: 1.0
+  time_max: 2.0
+  velocity_distance_min: 0.15
+  velocity_distance_max: 2.0
+  close_velocity: 0.05
+odometry_scale: {x: 1.0, y: 1.0}
+# Both pass and shoot use K1_kick_inner.onnx. The target speed (0.5–3.4 m/s)
+# and the strong-kick flag are separate inputs to the same model.
+joints:
+  # head(2), left arm(4), right arm(4), left leg(6), right leg(6)
+  kp: [10, 10, 40, 40, 40, 40, 40, 40, 40, 40, 80, 80, 80, 80, 50, 25, 80, 80, 80, 80, 50, 25]
+  kd: [1.2, 1.2, 1, 1, 1, 1, 1, 1, 1, 1, 4, 4, 4, 4, 2, 2, 4, 4, 4, 4, 2, 2]
+  damping: [0, 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+  calibration_deg: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  lower_deg: [-60, -17, -169, -95, -109, -129, -169, -95, -109, -45, -171, -22, -59, 0, -49.8, -19.76, -171, -89, -59, 0, -49.8, -19.76]
+  upper_deg: [60, 51.2, 69, 95, 109, 45, 69, 95, 109, 129, 126, 89, 59, 135, 19.76, 19.76, 126, 22, 59, 135, 19.76, 19.76]

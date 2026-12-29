@@ -1,0 +1,122 @@
+--- a/Src/Modules/BehaviorControl/FieldBallProvider/FieldBallProvider.h
++++ b/Src/Modules/BehaviorControl/FieldBallProvider/FieldBallProvider.h
+@@ -41,6 +41,11 @@
+ 
+ class FieldBallProvider : public FieldBallProviderBase
+ {
++  unsigned observationTime = 0;
++  Vector2f observedPositionOnField = Vector2f::Zero();
++  Vector2f observedVelocityOnField = Vector2f::Zero();
++  Vector2f decisionBallPosition();
++
+   /** Computes and fills the elements of the representation
+    * @param fieldBall The additional ball information for the behavior
+    */
+--- a/Src/Modules/BehaviorControl/FieldBallProvider/FieldBallProvider.cpp
++++ b/Src/Modules/BehaviorControl/FieldBallProvider/FieldBallProvider.cpp
+@@ -7,19 +7,45 @@
+  */
+ 
+ #include "FieldBallProvider.h"
++#include "Framework/Settings.h"
+ #include "Math/Geometry.h"
+ #include "Tools/Modeling/BallPhysics.h"
+ 
+ MAKE_MODULE(FieldBallProvider);
+ 
++Vector2f FieldBallProvider::decisionBallPosition()
++{
++  const unsigned seen = theBallModel.timeWhenLastSeen;
++  const int age = theFrameInfo.getTimeSince(seen);
++  if(Global::getSettings().scenario != "BoosterStudio" || !seen || age < 0 ||
++     age > 1000 || theRobotPose.timestampLastJump > seen || theBallModel.timeOfLastCollision > seen)
++  {
++    observationTime = 0;
++    return theBallModel.estimate.position;
++  }
++  if(age == 0)
++  {
++    // lastPerception is already in this cognition frame's robot coordinates.
++    observedPositionOnField = theRobotPose * theBallModel.lastPerception;
++    observedVelocityOnField = theBallModel.estimate.velocity.rotated(theRobotPose.rotation);
++    observationTime = seen;
++    return theBallModel.lastPerception;
++  }
++  if(observationTime != seen)
++    return theBallModel.estimate.position;
++  const Vector2f position = BallPhysics::propagateBallPosition(observedPositionOnField, observedVelocityOnField,
++                                                               age * 0.001f, theBallSpecification);
++  return theRobotPose.inverse() * position;
++}
++
+ void FieldBallProvider::update(FieldBall& fieldBall)
+ {
+-  fieldBall.positionRelative        = theBallModel.estimate.position;
++  fieldBall.positionRelative        = decisionBallPosition();
+   fieldBall.positionOnField         = theRobotPose * fieldBall.positionRelative;
+   fieldBall.positionOnFieldClipped  = fieldBall.positionOnField;
+   theFieldDimensions.clipToField(fieldBall.positionOnFieldClipped);
+   fieldBall.positionRelativeClipped = theRobotPose.inverse() * fieldBall.positionOnFieldClipped;
+-  fieldBall.endPositionRelative     = BallPhysics::getEndPosition(theBallModel.estimate.position, theBallModel.estimate.velocity, theBallSpecification);
++  fieldBall.endPositionRelative     = BallPhysics::getEndPosition(fieldBall.positionRelative, theBallModel.estimate.velocity, theBallSpecification);
+   fieldBall.endPositionOnField      = theRobotPose * fieldBall.endPositionRelative;
+   fieldBall.velocityRelative = theBallModel.estimate.velocity;
+   fieldBall.velocityOnField = theRobotPose * fieldBall.velocityRelative;
+--- a/Src/Modules/BehaviorControl/StrategyBehaviorControl/StrategyBehaviorControl.cpp
++++ b/Src/Modules/BehaviorControl/StrategyBehaviorControl/StrategyBehaviorControl.cpp
+@@ -184,7 +184,7 @@
+   }
+   agent.timestamp = theFrameInfo.time;
+   agent.pose = theRobotPose;
+-  agent.ballPosition = theBallModel.estimate.position;
++  agent.ballPosition = theFieldBall.positionRelative;
+   agent.ballVelocity = theBallModel.estimate.velocity;
+   agent.timeWhenBallLastSeen = theBallModel.timeWhenLastSeen;
+   agent.timeWhenBallDisappeared = theBallModel.timeWhenDisappeared;
+@@ -239,9 +239,9 @@
+       // Compare "now", i.e. propagate the teammate's ball to the current time.
+       const Vector2f itsBallInRobot = BallPhysics::propagateBallPosition(teamMessage.theBallModel.estimate.position, teamMessage.theBallModel.estimate.velocity, static_cast<float>(theFrameInfo.getTimeSince(teamMessage.theFrameInfo.time)) / 1000.f, theBallSpecification);
+       const Vector2f itsBallOnField = teamMessage.theRobotPose * itsBallInRobot;
+-      const Vector2f myBallOnField = theRobotPose * theBallModel.estimate.position;
+-
+-      const float maxDistanceToBall = std::max(itsBallInRobot.norm(), theBallModel.estimate.position.norm());
++      const Vector2f& myBallOnField = theFieldBall.positionOnField;
++
++      const float maxDistanceToBall = std::max(itsBallInRobot.norm(), theFieldBall.positionRelative.norm());
+       const float baseThreshold = mapToRange(maxDistanceToBall, 2500.f, 15000.f, 777.f, 3000.f);
+ 
+       // As goal keeper, expect everyone else to accept your ball
+--- a/Src/Modules/Communication/TeamMessageHandler/TeamMessageHandler.cpp
++++ b/Src/Modules/Communication/TeamMessageHandler/TeamMessageHandler.cpp
+@@ -105,9 +105,7 @@
+   }
+ 
+   // Update ball constraint to send based on differences between the own ball and the team ball
+-  const Vector2f ballEndPosition = BallPhysics::getEndPosition(theBallModel.estimate.position,
+-                                   theBallModel.estimate.velocity,
+-                                   theBallSpecification);
++  const Vector2f& ballEndPosition = theFieldBall.endPositionRelative;
+   const Vector2f teamBallEndPosition = theRobotPose.inverse() * BallPhysics::getEndPosition(theTeamBallModel.position,
+                                        theTeamBallModel.velocity,
+                                        theBallSpecification);
+@@ -190,6 +188,9 @@
+   else
+     SEND_PARTICLE(RobotPose);
+ 
++  // Serialize the strategy position using the existing BallModel wire format.
++  BallModel theBallModel = this->theBallModel;
++  theBallModel.estimate.position = theFieldBall.positionRelative;
+   FOREACH_TEAM_MESSAGE_REPRESENTATION(SEND_PARTICLE);
+ 
+   outputGenerator.playerNumber |= theRobotHealth.maxJointTemperatureStatus << 4;
+@@ -615,9 +616,7 @@
+     return false;
+   else
+   {
+-    const Vector2f ballEndPosition = BallPhysics::getEndPosition(theBallModel.estimate.position,
+-                                                                 theBallModel.estimate.velocity,
+-                                                                 theBallSpecification);
++    const Vector2f& ballEndPosition = theFieldBall.endPositionRelative;
+     const Vector2f oldBallEndPosition = BallPhysics::getEndPosition(lastSent.theBallModel.estimate.position,
+                                                                     lastSent.theBallModel.estimate.velocity,
+                                                                     theBallSpecification);

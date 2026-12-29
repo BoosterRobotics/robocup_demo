@@ -1,0 +1,33 @@
+--- a/app_in_container.py
++++ b/app_in_container.py
+@@ -447,5 +447,8 @@
+                 host="0.0.0.0",
+                 port=CONTAINER_CAMERA_HUB_PORT,
++                compression=None if config.scene_key in (
++                    "soccer_python_5v5_K1", "soccer_python_5v5_K1_2", "soccer_python_5v5_K1_msaa0",
++                ) else "deflate",
+             )
+             print("[ContainerApp] Starting camera hub...", flush=True)
+             _camera_hub_server.start()
+--- a/transport/websocket/camera_hub.py
++++ b/transport/websocket/camera_hub.py
+@@ -37,9 +37,11 @@
+         self,
+         host: str = "0.0.0.0",
+         port: int = 9876,
++        compression: Optional[str] = "deflate",
+     ):
+         self.host = host
+         self.port = port
++        self.compression = compression
+         self.subscribe_path = "/subscribe"
+         self.publish_path = "/publish"
+         self._loop: Optional[asyncio.AbstractEventLoop] = None
+@@ -123,6 +125,7 @@
+             self.port,
+             ping_interval=15,
+             ping_timeout=30,
++            compression=self.compression,
+             max_size=10 * 1024 * 1024,
+             reuse_address=True,
+         )

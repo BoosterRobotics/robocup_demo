@@ -1,0 +1,85 @@
+# ROS 2, native motion and Agent builds
+build/
+install/
+build_motion/
+install_motion/
+build_motion_sim/
+install_motion_sim/
+*.agent
+*.agent.sha256
+.booster-studio/
+
+# Local experiments, field reports and their attachments
+/docs/reports/
+/reports/
+/docs/bhuman_validation.md
+/docs/k1_custom_501_diagnosis.md
+/docs/k1_vision_performance.md
+/docs/localization_diagnostics.md
+
+# Node logs, decision traces, Rerun, ROS bags and video captures
+log/
+logs/
+rrlog/
+*.log
+*.log.*
+*.jsonl
+*.jsonl.gz
+*.rrd
+*.rrd.part
+*.bag
+*.bag.active
+*.db3
+*.mcap
+robot_pose_*.csv
+*.mp4
+*.webm
+
+# Ship editable K1 defaults; keep other robot-specific settings local.
+/config/local/*
+!/config/local/player.json
+!/config/local/camera.json
+vision_local.yaml
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.keystore
+*.pem
+*.key
+
+# Only track the three pinned K1 wheels, never partial downloads.
+/deps/wheels/*
+!/deps/wheels/aarch64/
+/deps/wheels/aarch64/*
+!/deps/wheels/aarch64/pyarrow-17.0.0-cp310-cp310-manylinux_2_28_aarch64.whl
+!/deps/wheels/aarch64/rerun_sdk-0.20.1-cp38-abi3-manylinux_2_31_aarch64.whl
+!/deps/wheels/aarch64/scipy-1.14.1-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl
+
+# Installed dependencies and Python tooling
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+*.so
+!/src/framework/perception/whistle/libduerwen_wakeup_DOA_v1.1.0_20251113.so
+!/src/framework/perception/k1_reference_vision/thirdparty/lib/libceres.so
+.coverage
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+
+# Editor and workstation files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+temp.*
+.temp/
+.ref/
+.antigravitycli

@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<package format="3">
+    <name>k1_reference_vision</name>
+    <version>1.0.0</version>
+    <description>RoboCup camera ingestion, TensorRT detection, B-Human field lines, and ground projection.</description>
+    <maintainer email="guwen@boosterobotics.com">Gu Wen</maintainer>
+    <license>BSD</license>
+    <license>See LICENSE.bhuman for B-Human-derived components</license>
+    <license>GPL-2.0-or-later (munkres-cpp in optional hand-eye calibration)</license>
+    <buildtool_depend>ament_cmake</buildtool_depend>
+    <depend>boost</depend>
+    <depend>eigen</depend>
+    <depend>rclcpp</depend>
+    <depend>ament_index_cpp</depend>
+    <depend>tf2</depend>
+    <depend>std_msgs</depend>
+    <depend>image_transport</depend>
+    <!-- <depend>cv_bridge</depend> -->
+    <depend>sensor_msgs</depend>
+    <depend>geometry_msgs</depend>
+    <depend>booster_msgs</depend>
+    <depend>builtin_interfaces</depend>
+    <depend>vision_interface</depend>
+    <depend>libopencv-dev</depend>
+    <depend>yaml-cpp</depend>
+    <depend>libpcl-all-dev</depend>
+
+    <depend>rosidl_default_generators</depend>
+    <exec_depend>rosidl_default_runtime</exec_depend>
+    <member_of_group>rosidl_interface_packages</member_of_group>
+    <export>
+      <build_type>ament_cmake</build_type>
+    </export>
+</package>

@@ -1,0 +1,240 @@
+--- a/Make/CMake/CMakeLists.txt
++++ b/Make/CMake/CMakeLists.txt
+@@ -73,7 +73,11 @@
+   set(BUILD_DESKTOP ON)
+ endif()
+ 
+-if(PYTHON_ONLY)
++option(BUILD_STUDIO_PLAYER "Build the headless Booster Studio K1 player" OFF)
++if(BUILD_STUDIO_PLAYER AND NOT (LINUX AND X86 AND BUILD_DESKTOP))
++  message(FATAL_ERROR "The Studio 5v5 player requires desktop Linux x86-64")
++endif()
++if(PYTHON_ONLY OR BUILD_STUDIO_PLAYER)
+   set(MINIMAL_PROJECT ON)
+ endif()
+ 
+@@ -165,7 +169,11 @@
+       -fno-pch-timestamp)
+   if(BUILD_DESKTOP)
+     if(NOT ARM)
+-      add_compile_options(-march=native)
++      if(BUILD_STUDIO_PLAYER)
++        add_compile_options(-march=haswell)
++      else()
++        add_compile_options(-march=native)
++      endif()
+     endif()
+     if(NOT MACOS)
+       add_link_options(-fuse-ld=mold)
+@@ -253,8 +261,13 @@
+   endif()
+ endif()
+ 
+-set(EIGEN_NAN_INITIALIZATION_CONDITION "$<NOT:$<CONFIG:Release>>")
+-include("${SIMROBOT_PREFIX}/Make/CMake/Eigen.cmake")
++if(BUILD_STUDIO_PLAYER)
++  find_package(Eigen3 REQUIRED NO_MODULE)
++  add_library(Eigen::Eigen ALIAS Eigen3::Eigen)
++else()
++  set(EIGEN_NAN_INITIALIZATION_CONDITION "$<NOT:$<CONFIG:Release>>")
++  include("${SIMROBOT_PREFIX}/Make/CMake/Eigen.cmake")
++endif()
+ 
+ add_library(GameController::GameController INTERFACE IMPORTED)
+ set_target_properties(GameController::GameController PROPERTIES
+@@ -451,10 +464,21 @@
+ include("../CMake/OptionsAndSkills.cmake")
+ include("../CMake/B-Human.cmake")
+ 
+-if(BUILD_DESKTOP)
++if(BUILD_DESKTOP AND NOT BUILD_STUDIO_PLAYER)
+   include("../CMake/Python.cmake")
+ endif()
+ 
++if(BUILD_STUDIO_PLAYER)
++  find_package(Python3 COMPONENTS Development REQUIRED)
++  target_compile_definitions(Framework PRIVATE BHUMAN_HEADLESS)
++  Python3_add_library(studio_bhuman MODULE WITH_SOABI
++      "${BHUMAN_PREFIX}/Src/Apps/BoosterStudio/Player.cpp"
++      "${BHUMAN_PREFIX}/Src/Apps/BoosterStudio/StudioIO.cpp")
++  target_include_directories(studio_bhuman SYSTEM PRIVATE "${BHUMAN_PREFIX}/Util/pybind11/include")
++  target_link_libraries(studio_bhuman PRIVATE B-Human ONNXRuntime::ONNXRuntime)
++  set_target_properties(studio_bhuman PROPERTIES INSTALL_RPATH "$ORIGIN" BUILD_WITH_INSTALL_RPATH TRUE)
++endif()
++
+ if(MINIMAL_PROJECT)
+   set(BUILD_DESKTOP FALSE)
+   set(BUILD_BOOSTER FALSE)
+--- a/Src/Libs/Framework/Debug.cpp
++++ b/Src/Libs/Framework/Debug.cpp
+@@ -16,7 +16,7 @@
+ #include "../../Representations/Infrastructure/CameraInfo.h"
+ #include "../../Representations/MotionControl/HeadMotionRequest.h"
+ 
+-#ifndef TARGET_ROBOT
++#if !defined(TARGET_ROBOT) && !defined(BHUMAN_HEADLESS)
+ static DebugReceiver<MessageQueue>* dummy = nullptr;
+ #endif
+ 
+@@ -24,6 +24,8 @@
+ #ifdef TARGET_ROBOT
+   ThreadFrame(settings, robotName, nullptr, nullptr), // Initializes the MessageQueues used from the DebugHandler.
+   debugHandler(*debugReceiver, *debugSender, MAX_PACKAGE_SEND_SIZE, 0),
++#elif defined(BHUMAN_HEADLESS)
++  ThreadFrame(settings, robotName, nullptr, nullptr),
+ #else
+   ThreadFrame(settings, robotName, new DebugReceiver<MessageQueue>(this, "LocalConsole"), new DebugSender<MessageQueue>(*dummy, "LocaleConsole")),
+ #endif
+--- a/Src/Libs/Network/UdpComm.cpp
++++ b/Src/Libs/Network/UdpComm.cpp
+@@ -359,7 +359,7 @@
+     if(ifa->ifa_addr != nullptr && ifa->ifa_addr->sa_family == AF_INET)
+     {
+       std::string interfaceName(ifa->ifa_name);
+-      if(interfaceName.starts_with("wl"))
++      if(interfaceName.starts_with("wl") || interfaceName == "eth0")
+       {
+         in_addr_t mask = reinterpret_cast<sockaddr_in*>(ifa->ifa_netmask)->sin_addr.s_addr;
+         in_addr_t addr = reinterpret_cast<sockaddr_in*>(ifa->ifa_addr)->sin_addr.s_addr;
+--- a/Src/Libs/Platform/Time.h
++++ b/Src/Libs/Platform/Time.h
+@@ -1,5 +1,9 @@
+ #pragma once
+ 
++#ifndef TARGET_ROBOT
++#include <atomic>
++#endif
++
+ class Time
+ {
+ private:
+@@ -9,7 +13,7 @@
+ #ifndef TARGET_ROBOT
+   static bool isInitialized; /**< Whether the system time is initialized. */
+   static bool isTimeSimulated; /**< Whether only simulated time is used. */
+-  static int simulatedTime; /**< The offset of the simulated time. */
++  static std::atomic<int> simulatedTime; /**< The offset of the simulated time. */
+ #endif
+ 
+ public:
+--- a/Src/Libs/Platform/Time.cpp
++++ b/Src/Libs/Platform/Time.cpp
+@@ -30,7 +30,7 @@
+ 
+ bool Time::isInitialized = false;
+ bool Time::isTimeSimulated = false;
+-int Time::simulatedTime = 0;
++std::atomic<int> Time::simulatedTime{0};
+ 
+ void Time::initialize()
+ {
+--- a/Src/Modules/Communication/TeamMessageHandler/TeamMessageHandler.cpp
++++ b/Src/Modules/Communication/TeamMessageHandler/TeamMessageHandler.cpp
+@@ -288,14 +288,28 @@
+ 
+ void TeamMessageHandler::handleBudgetPreview(ReceivedTeamMessages& receivedTeamMessages)
+ {
+-  if(theGameState.ownTeam.messageBudget != lastReceivedBudget || !receivedTeamMessages.messages.empty())
++  unsigned reported = theGameState.ownTeam.messageBudget;
++  bool newMatch = false;
++  if(theGameControllerData.studioMatchStart > 0.)
++  {
++    // Read the budget and the match identity from the same referee input.
++    for(const auto& team : theGameControllerData.teams)
++      if(team.teamNumber == Global::getSettings().teamNumber)
++      {
++        reported = team.messageBudget;
++        newMatch = budgetMatchStart != theGameControllerData.studioMatchStart;
++        budgetMatchStart = theGameControllerData.studioMatchStart;
++        break;
++      }
++  }
++  const bool syncBudget = newMatch || reported != lastReceivedBudget;
++  if(syncBudget || !receivedTeamMessages.messages.empty())
+     timeWhenLastTeamSent = theFrameInfo.time;
+ 
+-  // Budget update from GameController
+-  if(theGameState.ownTeam.messageBudget != lastReceivedBudget)
++  if(syncBudget)
+   {
+     // Reset own model
+-    lastReceivedBudget = ownModeledBudget = theGameState.ownTeam.messageBudget;
++    lastReceivedBudget = ownModeledBudget = reported;
+     // All messages until this moment, including messages in this frame, are assumed to be received by the GC too
+   }
+   else
+--- a/Src/Modules/Communication/TeamMessageHandler/TeamMessageHandler.h
++++ b/Src/Modules/Communication/TeamMessageHandler/TeamMessageHandler.h
+@@ -222,6 +222,7 @@
+ 
+   static void regTeamMessage();
+ 
++  double budgetMatchStart = 0.; /**< Last Studio match whose budget was initialized. */
+   unsigned lastReceivedBudget = 0; /**< Budget based on the last game controller package. */
+   unsigned ownModeledBudget = 0; /**< Budget based on our own send and received messages. */
+ 
+--- a/Src/Modules/Modeling/SideInformationProvider/SideInformationProvider.cpp
++++ b/Src/Modules/Modeling/SideInformationProvider/SideInformationProvider.cpp
+@@ -63,8 +63,12 @@
+   }
+ 
+   if(theStaticInitialPose.isActive && !theGameState.isPenalized()
+-     && (theExtendedGameState.playerStateLastFrame == GameState::penalizedPushing || theExtendedGameState.playerStateLastFrame == GameState::penalizedManual))
++     && (theStaticInitialPose.jump || theExtendedGameState.returnFromGameControllerPenalty ||
++         theExtendedGameState.playerStateLastFrame == GameState::penalizedPushing || theExtendedGameState.playerStateLastFrame == GameState::penalizedManual))
++  {
+     largestXPossibleAtKnownPosition = theStaticInitialPose.staticPoseOnField.translation.x();
++    distanceWalkedAtKnownPosition = theOdometer.distanceWalked;
++  }
+ 
+   sideInformation.largestXCoordinatePossible = largestXPossibleAtKnownPosition + distanceUncertaintyOffset +
+                                               (theOdometer.distanceWalked - distanceWalkedAtKnownPosition) * distanceUncertaintyFactor;
+--- a/Src/Modules/Perception/FieldPerceptors/LinePerceptor.cpp
++++ b/Src/Modules/Perception/FieldPerceptors/LinePerceptor.cpp
+@@ -16,7 +16,6 @@
+ #include "Math/Deviation.h"
+ #include "Math/Geometry.h"
+ #include "Tools/Math/Transformation.h"
+-#include <ranges>
+ 
+ MAKE_MODULE(LinePerceptor);
+ 
+@@ -277,8 +276,9 @@
+ 
+       if(flipped)
+       {
+-        for(auto spot : std::ranges::reverse_view(candidate.spots))
++        for(auto it = candidate.spots.rbegin(); it != candidate.spots.rend(); ++it)
+         {
++          const Spot* spot = *it;
+           line.spotsInField.emplace_back(spot->field);
+           line.spotsInImg.emplace_back(static_cast<Vector2i>(spot->image.cast<int>()));
+         }
+--- a/Src/Modules/Sensing/FallDownStateDetector/FallDownStateProvider.cpp
++++ b/Src/Modules/Sensing/FallDownStateDetector/FallDownStateProvider.cpp
+@@ -71,6 +71,15 @@
+   isPickedUp = !falling && theMotionInfo.isMotion(MotionPhase::prepare);
+   useTorsoOrientation = std::abs(theSensorData->angle.x()) >= minTorsoOrientationToDetermineDirection.x()
+                         || std::abs(theSensorData->angle.y()) >= minTorsoOrientationToDetermineDirection.y();
++  // A hot-started Studio player can already be lying on the pitch. In that
++  // case there was no upright -> falling edge before the stand request.
++  if(Global::getSettings().scenario == "BoosterStudio" && useTorsoOrientation)
++  {
++    toUpright = false;
++    if(fallDownState.state == FallDownState::pickedUp && stable &&
++       (theMotionInfo.isMotion(MotionPhase::stand) || theMotionInfo.isMotion(MotionPhase::walk)))
++      forcePickUpFallTransition = true;
++  }
+   direction = getFallDirection();
+   lastTiltingEdge = tiltingEdge;
+ 
+--- a/Src/Representations/Communication/GameControllerData.h
++++ b/Src/Representations/Communication/GameControllerData.h
+@@ -17,6 +17,7 @@
+   /** Constructor. */
+   GameControllerData();
+ 
++  double studioMatchStart = 0.; /**< Studio match identity. Zero for providers without a match identity. */
+   unsigned timeLastPacketReceived = 0; /**< Time when the last GameController packet has been received. */
+   bool isTrueData = false; /**< Whether the GameController packet does not delay some transitions that are normally signaled by a whistle. */
+ 

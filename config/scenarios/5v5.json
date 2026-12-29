@@ -1,0 +1,8 @@
+{
+  "receiver_age": 1.5,
+  "opening_ack_age": 1.25,
+  "claim_age": 1.25,
+  "offer_age": 2.5,
+  "opening_deadline": 6.0,
+  "restart_replan": 0.35
+}

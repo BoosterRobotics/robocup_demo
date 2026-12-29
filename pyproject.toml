@@ -1,0 +1,34 @@
+[project]
+name = "soccer-robot"
+description = "Robot soccer strategy, perception and motion for Booster K1 and simulation"
+readme = "README.md"
+version = "0.1.0"
+requires-python = "==3.10.*"
+dependencies = [
+    "opencv-python>=4.8.0,<4.12.0",
+    "scipy>=1.11.0,<2.0",
+    "PyYAML>=6.0,<7.0",
+    "boosteros==1.2.3",
+    "booster-robotics-sdk-python==1.6.3",
+    "typing_extensions>=4.4",
+]
+
+[project.optional-dependencies]
+# Select one ONNX Runtime extra for your hardware when running uv sync.
+cpu = ["onnxruntime==1.23.0"]
+openvino = ["onnxruntime-openvino==1.23.0"] # Recommended for Intel CPUs.
+gpu = [
+    "onnxruntime-gpu==1.16.3",
+] # NVIDIA GPU; simulator mounts CUDA 11.8/cuDNN 8 from host
+# Build and validate test models during simulator setup. Vision does not require onnx at runtime.
+sim-check = ["onnx>=1.15.0"]
+
+[[tool.uv.index]]
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
+
+[tool.ruff]
+target-version = "py310"
+line-length = 110
+extend-exclude = ["build_motion", "build_motion_sim", "install", "install_motion", "install_motion_sim", "log", "thirdparty", "scripts/studio_runner"]

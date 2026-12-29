@@ -1,0 +1,55 @@
+--- a/Make/BoosterStudio/agent/player.py
++++ b/Make/BoosterStudio/agent/player.py
+@@ -56,27 +56,25 @@
+ 
+ 
+ def schedule_player(jersey):
+-    """Adjust only this player's normal Linux threads once native modules are live."""
++    """Report actual nice values after the native player threads have started."""
+     native = f"StudioBlue{jersey}."
+-    weights = {native + "Mot": -9, native + "Cog": -6, native + "Col": -7}
+-    applied = []
++    priorities = []
+     for task in Path("/proc/self/task").iterdir():
+         try:
+             tid = int(task.name)
+             name = (task / "comm").read_text().strip()
+-            weight = -9 if tid == os.getpid() else weights.get(name)
+-            if weight is None or os.sched_getscheduler(tid) != os.SCHED_OTHER:
++            if tid != os.getpid() and not name.startswith(native):
++                continue
++            if os.sched_getscheduler(tid) != os.SCHED_OTHER:
+                 continue
+             if name == native + "Col":
+                 fast = performance_cpus(os.sched_getaffinity(tid))
+                 if fast:
+                     os.sched_setaffinity(tid, fast)
+-            if os.getpriority(os.PRIO_PROCESS, tid) > weight:
+-                os.setpriority(os.PRIO_PROCESS, tid, weight)
+-            applied.append((name, os.getpriority(os.PRIO_PROCESS, tid)))
++            priorities.append((name, os.getpriority(os.PRIO_PROCESS, tid)))
+         except (OSError, ValueError):
+             continue
+-    return applied
++    return priorities
+ 
+ 
+ class StudioMode:
+@@ -191,14 +189,9 @@
+ 
+ 
+ def run(args):
+-    # Use normal Linux scheduling with a modest weight boost. Set it before
+-    # creating ROS and native threads so all five robots receive it on restart.
+-    if not args.observe:
+-        try:
+-            if os.getpriority(os.PRIO_PROCESS, 0) > -3:
+-                os.setpriority(os.PRIO_PROCESS, 0, -3)
+-        except PermissionError:
+-            print("Studio did not grant the player scheduling boost", file=sys.stderr, flush=True)
++    # ROS and native threads inherit the same nice value as soccer-python.
++    if not args.observe and os.getpriority(os.PRIO_PROCESS, 0) != 0:
++        os.setpriority(os.PRIO_PROCESS, 0, 0)
+     import cv2
+     import numpy as np
+     import rclpy

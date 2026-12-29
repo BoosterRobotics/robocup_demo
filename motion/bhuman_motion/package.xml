@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>bhuman_motion</name>
+  <version>0.1.0</version>
+  <description>K1 B-Human policy runtime with the RoboCup demo command contract.</description>
+  <maintainer email="maintainers@example.invalid">RoboCup demo maintainers</maintainer>
+  <license>B-Human Code Release License (see LICENSE.bhuman)</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>eigen</depend>
+  <depend>yaml-cpp</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

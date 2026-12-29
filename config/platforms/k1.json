@@ -1,0 +1,7 @@
+{
+  "coordinate_claims": true,
+  "opening_tolerance": true,
+  "first_touch_priority": true,
+  "pass_deceleration": 0.3,
+  "opening_deceleration": 0.3
+}

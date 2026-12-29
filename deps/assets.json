@@ -1,0 +1,23 @@
+{
+  "deps/cache/booster-robotics-sdk-87a9a26-linux-aarch64.tar.gz": "1f45f609e3e854aeeccf54ee4188f0fa572946c6b4d4cccd28afdb87303e83a0",
+  "deps/cache/onnxruntime-1.22.0-linux-aarch64.tar.gz": "348ca7ec347ce63536759b58c6484d467ca843f0c6df7b33145278262525a710",
+  "deps/wheels/aarch64/pyarrow-17.0.0-cp310-cp310-manylinux_2_28_aarch64.whl": "fa3c246cc58cb5a4a5cb407a18f193354ea47dd0648194e6265bd24177982fe8",
+  "deps/wheels/aarch64/rerun_sdk-0.20.1-cp38-abi3-manylinux_2_31_aarch64.whl": "2922d34f3167f47918198638d67bbfcd7980cdfd10d0036cca2a7236707967bf",
+  "deps/wheels/aarch64/scipy-1.14.1-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl": "2ff0a7e01e422c15739ecd64432743cf7aae2b03f3084288f399affcefe5222d",
+  "motion/bhuman_motion/models/K1_fast_standup.onnx": "adae2f0021e3a6c9adabe7df6095e01c86b5226c72834f475ff164cd9ee8aba5",
+  "motion/bhuman_motion/models/K1_getup.onnx": "44ee5ddb2b64c79b511ed0914ec40fee81b03987061b130ed17bf546e47cc486",
+  "motion/bhuman_motion/models/K1_kick_inner.onnx": "7fb9ea33c36e14332861025f22e92f2f4a7ae7681f4532bdd6e1e78975fe3452",
+  "motion/bhuman_motion/models/K1_kick_inner_soft.onnx": "7943b41c76c841b663d84024168be5ef4ef0af4f5a3524415a40f8665f028da2",
+  "motion/bhuman_motion/models/K1_walk.onnx": "9d1ec18504cb9d05ec708b9430783a2331cabf5415fc0db81c6318472e948e8f",
+  "src/framework/perception/k1_reference_vision/thirdparty/lib/libceres.so": "0d58d57f44076a83eb9907421438423467d7506cbf3aceb53b3760ac67e486de",
+  "src/framework/perception/k1_reference_vision/thirdparty/lib/libceres.so.2.2.0": "0d58d57f44076a83eb9907421438423467d7506cbf3aceb53b3760ac67e486de",
+  "src/framework/perception/k1_reference_vision/thirdparty/lib/libceres.so.4": "0d58d57f44076a83eb9907421438423467d7506cbf3aceb53b3760ac67e486de",
+  "src/framework/perception/k1_reference_vision/thirdparty/lib/libceres_cuda_kernels.a": "008bf4bebff429b3f3997a390d2c48c5e4b62c4f2fef46c13ab3288d7b85c626",
+  "src/framework/perception/vision/models/best_digua_1223_10.3.engine": "b6f61706a65a6aebcce10bbd87fb32440106c8c30f0be9ab9b97680597f078f7",
+  "src/framework/perception/vision/models/field_line.engine": "b10e505fbd09c819ce853598ae977ae7aec1e82c59180140c342412f34e91a09",
+  "src/framework/perception/vision/models/field_line_sim.onnx": "fdcfa2cbda43a218d8614d2d119e063789a5656d202f460c7e3a78ee9447ee46",
+  "src/framework/perception/vision/models/obj_det.engine": "b14d6115155cb4d31da54319f81d04bb8e4965dd8f5a9b851ed86c630a0dc979",
+  "src/framework/perception/vision/models/obj_det_sim.onnx": "4410f04175bb3a7bc79ed7cfce2a5ab0e9c695be8cb488fbfd9d5619dc492005",
+  "src/framework/perception/whistle/WhistleNetMk16.onnx": "67606eb7e27646a7796738c3392dca6f974de7ae8603df7537e84e58f24a054c",
+  "src/framework/perception/whistle/libduerwen_wakeup_DOA_v1.1.0_20251113.so": "cb84fd31bfe728b001408370f4323638bce37a064bda9f5ab989e5a5e080c066"
+}
