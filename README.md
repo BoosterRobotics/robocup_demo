@@ -12,7 +12,36 @@ git lfs pull --include="*" --exclude=""
 make assets
 ```
 
-Look for `0 pointers` and `Repository checks passed`. For a smaller download, [fetch only the files for your platform](deps/README.md#fetch-only-the-files-you-will-use). [Offline tests](#offline-tests) need no LFS downloads. For simulation, skip to [Booster Studio](#booster-studio-5v5).
+Look for `0 pointers` and `Repository checks passed`. For a smaller download, [fetch only the files for your platform](deps/README.md#fetch-only-the-files-you-will-use). [Offline tests](#offline-tests) need no LFS downloads.
+
+## Booster Studio 5v5
+
+1. Start Docker. In Booster Studio, choose **File → Open Folder…** and open the Demo project root.
+2. Select a **local K1 virtual robot** and confirm the scene is **Soccer Tournament (5v5 Pro)**. To create your first robot, choose **Add Robot → Create a Virtual Robot**, set the type to **Local** and select **Booster K1** as the model.
+3. Click **▶ Run** on the toolbar. In the bottom panel, select **OUTPUT → Agent Dev** and wait for `[start-agent] success`. The default opponent is Booster AI.
+
+### Play Booster AI (Demo in red)
+
+Choose **Terminal → Run Task…** and select `BS 5v5 - Show team status`. Once `K1 Brain`, `bhuman_motion`, `Custom` and `Red ready` each show `5/5` and all five blue players are on the pitch, click **Start** on the scoreboard.
+
+Competition test result in stdio
+| Match | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Score (Demo first) | 8:0 | 9:0 | 7:0 | 9:0 | 7:0 | 9:0 | 9:0 | 8:0 | 9:0 | 7:0 |
+
+![Three goals against Booster AI. Demo in red scores from midfield, cuts in from the wing, then wins the ball back in the box for the sixth goal.](docs/highlights/vs-booster-ai.gif)
+
+### Optional match against B-Human (Demo in blue)
+
+1. Before kickoff, choose **Terminal → Run Task…** and select `BS 5v5 - Run Demo vs B-Human`.
+2. Wait for all five counts in the task terminal to show `5/5`, ending with `Blue ready 5/5`. Then click **Start** on the scoreboard.
+
+Competition test result in stdio
+| Match | 1 | 2 | 3 | 4 | 5 |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Score (Demo first) | 2:0 | 1:1 | 3:1 | 2:1 | 1:2 |
+
+![All three Demo goals against B-Human. The blue team finishes with a long pass from robot8 on the wing to robot7 for the 3–1 goal.](docs/highlights/vs-bhuman.gif)
 
 ## First K1 deployment
 
@@ -36,7 +65,7 @@ Synchronize the Orin and X5 camera board clocks with chrony. Verify SSH access f
 
 ### 2. Configure a player and build
 
-On each K1, edit [`src/brain/config/config.yaml`](src/brain/config/config.yaml) before building. Under `game`, set the registered team number (`team_id`), a unique shirt number (`player_id`, 1–5) and the role (`player_role`, `striker` or `goal_keeper`). Set `game_control_ip` to the GameController IPv4 address.
+On the K1, edit [`src/brain/config/config.yaml`](src/brain/config/config.yaml). Set the registered team number (`team_id`), a unique shirt number (`player_id`, 1–5) and the role (`striker` or `goal_keeper`). Set `game_control_ip` to the GameController IPv4 address.
 
 **By default, `./build.sh` deploys the independent motion service, starts it and enables it at boot.** To compile only, use `./build.sh --no-deploy-motion`. Before deploying, stop strategy, support the robot, return to factory damping mode and confirm that joint control has been released.
 
@@ -60,27 +89,6 @@ Support the robot, clear the area and have an operator ready to use the emergenc
 | Return to manual | LT+X | `./scripts/remote_button.sh manual` |
 
 Return to manual, wait for the robot to stand still and run `./scripts/stop.sh`. **Motion remains active for manual walking. Use the robot’s emergency stop in an emergency.**
-
-## Booster Studio 5v5
-
-The default match pairs **B-Human Red 2.0.0 at home** (`robot1`–`robot5`) with **K1 Demo in blue away** (`robot6`–`robot10`). Each team uses jerseys 1–5. Demo runs this repository's `bhuman_motion`.
-
-Before your first match, provide the [original Red Agent package](studio/opponent/README.md) and [build the simulation programs](studio/README.md#first-build). After editing C++, [rebuild Demo](studio/README.md#rebuild-after-a-change) with `./studio/build.sh --home-only`.
-
-1. Make sure Docker is running. Open the **project root** containing `agent.toml` and `.vscode/tasks.json` in Booster Studio. Select a **local K1 virtual robot** and confirm the scene is **Soccer Tournament (5v5 Pro)**.
-2. Click **▶ Run** on the toolbar. Studio packages Demo and starts a temporary match with Demo in red and Booster AI in blue.
-3. In the **OUTPUT** panel at the bottom, select **Agent Dev** and wait for `[start-agent] success`. Keep the referee in `initial`.
-4. Choose **Terminal → Run Task…** and select `BS 5v5 - Run Demo vs B-Human`. The task switches both teams. Check for home ID `de.bhuman.studio.red` and away ID `com.booster.k1demo.five`.
-5. Check the task terminal. If you see `Waiting for simulation clock`, resume playback in the simulation viewport. After a few seconds, choose **Terminal → Run Task…** and select `BS 5v5 - Show team status` to check again.
-6. Once all five counts below show **5/5**, click **Start** on the scoreboard.
-
-```text
-K1 Brain 5/5  •  bhuman_motion 5/5  •  Custom 5/5  •  B-Human 5/5  •  Blue ready 5/5
-```
-
-**For the previous lineup**, replace step 4 with `python3 scripts/bs/bs_opponent.py --legacy --wait-home` from the repository root. Demo plays in red against B-Human Blue, so the last count should read `Red ready 5/5`.
-
-**To play the built-in Booster AI**, follow steps 1–3, then choose **Terminal → Run Task…** and select `BS 5v5 - Show team status`. Ignore the B-Human count. Click **Start** when the four red counts show **5/5** and all five blue players are on the pitch.
 
 ## Offline tests
 
