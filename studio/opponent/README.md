@@ -1,6 +1,6 @@
 # B-Human opponents for Booster Studio
 
-## Default match with B-Human Red
+## Optional match with B-Human Red
 
 Booster Studio runs the original **B-Human Red 2.0.0** package at home
 (`robot1`–`robot5`) and K1 Demo away (`robot6`–`robot10`). Place the
@@ -19,7 +19,9 @@ following SHA-256 digest. The match task installs the original bytes.
 49b65b066c8a04434253f1f1f78de8db12e739dce1596c384aa32694bd5560b0
 ```
 
-Follow the [Studio launch steps](../README.md#start-a-match). Red reports
+Follow the [Studio launch steps](../../README.md#booster-studio-5v5), then
+select the [B-Human match](../../README.md#optional-match-against-b-human-demo-in-blue)
+before kickoff. Red reports
 physics ground-truth localization and Studio detections on
 `/robotN/bhuman/decision`. Refer to the original distributor's terms for Red.
 To play without an external archive, build with `./studio/build.sh --home-only`
@@ -84,8 +86,7 @@ Each player uses its own simulated detections, field lines, joint and
 inertial data from `robot6` through `robot10` and receives v20 referee
 messages. B-Human handles ball tracking, localization, tactics, motion
 selection and joint control. Inspect a topic such as `/robot6/bhuman/decision`
-for player decisions. See `studio/README.md` in the source repository for
-deployment and status checks.
+for player decisions.
 
 ## Ball model and kick diagnostics
 

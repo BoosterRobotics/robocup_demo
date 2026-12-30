@@ -14,7 +14,7 @@ tactic tuning in separate changes.
 | Motion | [bhuman_motion](src/bhuman_motion/) owns the controller and models. [robocup_common](src/robocup_common/) provides shared math and ball physics. |
 | ROS 2 interfaces | Review [robot services](src/booster_ros2_interface/README.md), [robot messages](src/booster_msgs/) and [soccer interfaces](src/robocup_ros2_interface/README.md) together. |
 | Configuration | Edit [player settings](src/brain/config/config.yaml) in Brain. See the [configuration guide](docs/configuration.md) for other components. |
-| Operations | Use the [K1 launchers](docs/README.md) and keep their implementation helpers in [scripts/internal](scripts/internal/). See the [Studio guide](studio/README.md) for the simulator adapter. |
+| Operations | Use the [K1 launchers](docs/README.md) and keep their implementation helpers in [scripts/internal](scripts/internal/). Follow the [Booster Studio 5v5 instructions](README.md#booster-studio-5v5) to run a simulated match. |
 | Tests | [tests](tests/) contains the CPU suite, [launcher tests](tests/scripts/) and [Studio tests](tests/studio/). Package-specific tests live next to their code. |
 
 ## Local checks
@@ -34,8 +34,8 @@ configuration formats, local documentation links, package declarations and
 pinned assets. It also runs the Studio tooling tests. `make test` builds and
 runs CTest in `build/checks`. Use `make test BUILD_DIR=/path/to/build` to
 select another directory or `make demo` for a single play-ball replay.
-Run `make studio-check` with the [external build inputs](studio/README.md)
-available. This check executes code from the simulator checkout.
+Run `make studio-check` after preparing the [Studio dependencies](deps/README.md#fetch-only-the-files-you-will-use).
+This check executes code from the simulator checkout.
 
 ## Test profiles
 
@@ -121,7 +121,7 @@ git status --short
   with the affected configurations, manifest and tests.
 - [ ] Repeat the [CI interface build and import checks](.github/workflows/tests.yml)
   under ROS 2 Humble and run `./scripts/test.sh --ros`.
-- [ ] For [Studio](studio/README.md), check and build the supported teams
+- [ ] For [Booster Studio 5v5](README.md#booster-studio-5v5), check and build the supported teams
   from clean inputs. Deploy to virtual robots, verify readiness and play a
   short match. Record the simulator, image versions and readiness counts.
 - [ ] For [K1](README.md#first-k1-deployment), test a clean installation,

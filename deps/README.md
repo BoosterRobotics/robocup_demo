@@ -40,8 +40,11 @@ under `src/bhuman_motion/models/`. All five are verified by the installer.
 To avoid downloading large files during checkout, set `GIT_LFS_SKIP_SMUDGE=1`
 for the `git clone` command. The [desktop test suite](../README.md#offline-tests)
 runs with LFS pointers.
-For [Booster Studio](../studio/README.md), fetch the motion models and
-supply the simulator and x86_64 inference runtime separately.
+For [Booster Studio 5v5](../README.md#booster-studio-5v5), fetch the motion
+models below. The build expects a simulator checkout at `../robocup-simulator`
+with ONNX Runtime 1.22.x (Linux x86_64 CPU) in its `.deps/onnxruntime`
+directory. To use other locations, set `ROBOCUP_SIMULATOR_ROOT` and
+`ONNXRUNTIME_ROOT`, respectively.
 
 ```bash
 git lfs install --local

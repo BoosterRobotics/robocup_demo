@@ -54,8 +54,8 @@
   source and asset checks, and desktop and ROS CI coverage. Remove the broken
   `robocup_sim` Git link. Studio still uses a separate simulator checkout.
 - Translate code comments, launcher messages and Studio task names into
-  English. See the [Chinese quick start](README.zh-CN.md) and [Studio guide](studio/README.zh-CN.md)
-  for the updated commands.
+  English. The [Chinese quick start](README.zh-CN.md#booster-studio-5v5)
+  lists the Studio tasks for each opponent.
 - Handle help before setup or deployment. A normal `./build.sh` still deploys
   motion after compilation. Use `--no-deploy-motion` to compile only.
   `./scripts/build_debug.sh` now leaves the motion service untouched.
@@ -76,16 +76,15 @@
 
 ### Simulation, strategy and motion
 
-- Default to the original B-Human Red 2.0.0 package at home and K1 Demo
-  in blue away. Support Demo on either side of the 5v5 Pro pitch and
-  keep the previous lineup available through a separate Studio task.
+- Start K1 Demo in red against Booster AI by default. The
+  [optional B-Human match](README.md#optional-match-against-b-human-demo-in-blue)
+  uses the original B-Human Red 2.0.0 package at home and K1 Demo in blue.
 
 - Run K1 Demo's own `bhuman_motion` controller in Booster
   Studio. Each player uses a separate `bs_motion` process to drive the
   simulated K1 joints over ROS 2 in Custom mode. Bundle the CPU runtime
   and four K1 ONNX models. The team status task now reports controller
-  counts and Custom takeover separately. [Rebuild and redeploy
-  Demo](studio/README.md) when upgrading from the SDK-based adapter.
+  counts and Custom takeover separately.
 
 - Add a Booster Studio K1 5v5 project, build and match tasks, and simulation
   tests for playing the demo against B-Human. Load the Pro scene from a
